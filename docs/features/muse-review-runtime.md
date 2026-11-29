@@ -1,6 +1,7 @@
 # Muse Code as a review runtime
 
-> Status: design, 2026-11-28. Harness and image support is implemented; the fleet rollout is pending.
+> Status: shipped in v0.28.0 and rolled out to the fleet on 2026-11-28. First review through the
+> harness with a Muse reviewer: 2026-11-29. Open items are under [Not verified](#not-verified).
 
 ## Goal
 
@@ -83,7 +84,9 @@ patterns when real failures have been captured from reviewer logs; do not guess 
 ## Fleet image
 
 `deploy/fleet/Dockerfile.fleet` installs the Muse CLI with Meta's installer
-(`https://dev.meta.ai/install.sh`), for the user the harness runs as.
+(`https://dev.meta.ai/install.sh`) into `/opt/muse`, with a symlink in `/usr/local/bin`. It is
+outside `/home/agent` because reviewer pods mount a volume over `/home/agent`, which would hide
+an install under the home directory.
 
 - The installer takes the current version of the release channel; it has no option for an exact
   version. The image digest is the pin. The build prints `muse --version` so the version is in the
@@ -124,29 +127,51 @@ Muse also needs a writable location for session logs, because resume depends on 
 No server code changes. To let tasks name the models, add them to `ODONIAN_MODELS`. Do not add
 them to `ODONIAN_ESCALATION_LADDER`.
 
-## Verified so far
+## Verified
 
-On a laptop with Muse Code 1.4.25:
+On a laptop with Muse Code 1.4.25, before the build:
 
-- `muse exec --yolo --model muse-spark-1.3` ran headless, wrote the answer to stdout and exited 0.
 - A second `muse exec` with the same `--session-id` continued the first session.
 - `muse exec --list-models` lists the three models in scope.
 - The release channel is readable without signing in, and the launcher honours
   `MUSE_NO_AUTO_UPDATE=1`.
 
-Not verified:
+In a reviewer pod on the `fleet-v0.28.0` image, 2026-11-28:
 
-- The exact flag set above (`--disable-approval --disable-sandbox` without workspace trust).
-- A run on any of the three models in scope.
-- The install on Linux.
-- What Muse prints when it is rate limited or signed out.
+- The install on Linux: `muse` runs as the pod's user from `/opt/muse`.
+- The exact start command above, on each of `muse-wonder-1.0`, `muse-wonder-full-1.0` and
+  `muse-ember-1.0`. Each ran a shell command unattended and exited 0 in 12 to 18 seconds.
+- Resume: a second run with the same session id continued the first, on all three models.
+- The credential: the `auth.json` copied by the init container signed the runs in.
+- Muse refuses to start when `/tmp` is inside its workspace, which is the case when the working
+  directory is `/`. The harness dispatches from the task worktree, so reviews are not affected;
+  a hand check must `cd` somewhere else first.
+
+Through the harness, 2026-11-29:
+
+- One real review on `muse-wonder-1.0`, alongside `opus` and `gpt-5.6-sol`, on a task of another
+  project. The Muse reviewer claimed the review, reported running the project's checks and
+  tests, and submitted an approval 53 minutes later on a single claim, with no retry or handback. The other
+  two reviewers also approved.
+
+## Not verified
+
+- A Muse rejection, and the rework round that follows it.
+- A review through the harness on `muse-wonder-full-1.0` or `muse-ember-1.0`.
+- A resume through the harness. The only review so far finished in one dispatch.
+- What Muse prints when it is rate limited or signed out. Until that is captured, there is no
+  Muse-specific failure classification (see [Dispatch failures](#dispatch-failures)).
+- How long the credential lasts. It was about one day old at the first review.
 
 ## Rollout
 
-1. Merge the harness, image and documentation changes; release the fleet and merger images.
-2. Operator creates the `muse-auth` secret in the fleet namespace.
-3. Manifests change: the secret mount and init container on reviewers, `AGENT_MUSE_MODELS` on
-   reviewers, the three models in `ODONIAN_MODELS`.
-4. On one reviewer pod, run the start command by hand with a trivial prompt on each model, then
-   again with the same session id. This covers the unverified items above.
-5. Create one task with a Muse model in `review_models` and read the review it produces.
+Done:
+
+1. Harness, image and documentation changes merged; server, fleet and merger images released as
+   v0.28.0.
+2. The `muse-auth` secret created in the fleet namespace, from a Linux login.
+3. Manifests change applied: the secret mount and init container on reviewers,
+   `AGENT_MUSE_MODELS` on reviewers, the three models in `ODONIAN_MODELS`.
+4. Hand check in one reviewer pod: the start command on each model, then again with the same
+   session id.
+5. One task with a Muse model in `review_models`, and its review read.
