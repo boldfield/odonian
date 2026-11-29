@@ -51,6 +51,17 @@ while [ $# -gt 0 ]; do
 done
 case "${KIND:?--kind required}" in implement|review|merge) ;; *) echo "kind must be implement|review|merge" >&2; exit 1 ;; esac
 
+# A model routed to two runtimes is ambiguous: refuse to start, before anything is claimed.
+if [ -n "${AGENT_MUSE_MODELS:-}" ] && [ -n "${AGENT_CODEX_MODELS:-}" ]; then
+  IFS=, read -ra _muse_models <<<"$AGENT_MUSE_MODELS"
+  for _m in "${_muse_models[@]}"; do
+    [ -n "$_m" ] || continue
+    case ",$AGENT_CODEX_MODELS," in
+      *",$_m,"*) echo "model $_m is listed in both AGENT_MUSE_MODELS and AGENT_CODEX_MODELS" >&2; exit 1 ;;
+    esac
+  done
+fi
+
 export AGENT_MODEL="$MODEL"
 
 # ============================== GLOBAL SCHEDULING ==============================
@@ -371,11 +382,21 @@ ACCOUNT_RESET_MARGIN="${ODONIAN_ACCOUNT_RESET_MARGIN:-60}"     # slack added aft
 ACCOUNT_SIGNIN_WINDOW="${ODONIAN_ACCOUNT_SIGNIN_WINDOW:-600}"  # sign-in failure window (10 minutes)
 MODEL_UNAVAILABLE_WINDOW="${ODONIAN_MODEL_UNAVAILABLE_WINDOW:-1800}"  # model_unavailable window (30 minutes)
 
+# Echo the runtime for model $1: muse (AGENT_MUSE_MODELS), codex (AGENT_CODEX_MODELS) or claude.
+# Both lists are comma-separated and matched exactly.
+runtime_of() {
+  local m="$1"
+  case ",${AGENT_MUSE_MODELS:-}," in *",$m,"*) echo muse; return 0 ;; esac
+  case ",${AGENT_CODEX_MODELS:-}," in *",$m,"*) echo codex; return 0 ;; esac
+  echo claude
+}
+
 # Echo the provider account key for model $1. Derived from the same configuration that lists the
 # models: AGENT_CODEX_MODELS (OpenAI) and the ANTHROPIC_DEFAULT_*_MODEL pins plus Claude names and
 # tier aliases (Anthropic). An unknown model is its own account.
 account_of() {
   local m="$1"
+  case ",${AGENT_MUSE_MODELS:-}," in *",$m,"*) echo meta; return 0 ;; esac
   case ",${AGENT_CODEX_MODELS:-}," in *",$m,"*) echo openai; return 0 ;; esac
   case "$m" in
     claude*|opus*|sonnet*|haiku*|fable*|anthropic*) echo anthropic; return 0 ;;
@@ -949,15 +970,19 @@ handback_claim() {
   return 0
 }
 
-# Run the model once in the foreground (the caller backgrounds it). Args: use_codex(0|1)
+# Run the model once in the foreground (the caller backgrounds it). Args: runtime(claude|codex|muse)
 # mode(start|resume) session_id text. start: $3 is the Claude session id to create (may be empty),
 # $4 the task prompt. resume: $3 is the session to continue, $4 the resume prompt.
 _model_cmd() {
-  local use_codex="$1" mode="$2" sid="$3" text="$4"
+  local runtime="$1" mode="$2" sid="$3" text="$4"
   # Runs only in the model's own backgrounded subshell, so the marker reaches the model and every
   # descendant but never the harness, its monitors or anything else it starts.
   [ -n "$DISPATCH_ID" ] && export ODONIAN_DISPATCH_ID="$DISPATCH_ID"
-  if [ "$use_codex" -eq 1 ]; then
+  if [ "$runtime" = muse ]; then
+    echo "muse runtime is not implemented" >&2
+    exit 1
+  fi
+  if [ "$runtime" = codex ]; then
     # Everything but the subcommand goes before `resume`: `codex exec resume` takes no --sandbox.
     # shellcheck disable=SC2086
     if [ "$mode" = resume ]; then
@@ -1105,13 +1130,8 @@ dispatch() {
     export ODONIAN_SELECTED_TASK_ID="$SELECTED_TASK_ID"
   fi
 
-  # Check if AGENT_MODEL is in AGENT_CODEX_MODELS (comma-separated list)
-  local use_codex=0
-  if [ -n "${AGENT_CODEX_MODELS:-}" ]; then
-    case ",$AGENT_CODEX_MODELS," in
-      *",$AGENT_MODEL,"*) use_codex=1 ;;
-    esac
-  fi
+  local runtime
+  runtime="$(runtime_of "$AGENT_MODEL")"
 
   # Legacy (build/design/review) dispatches record the model's output so a session that ends with
   # its task still owned can be resumed (Claude gets a known --session-id; Codex's id is read from
@@ -1125,7 +1145,7 @@ dispatch() {
       recover=1
       max_resumes="${ODONIAN_MAX_RESUMES:-3}"
       case "$max_resumes" in ""|*[!0-9]*) max_resumes=3 ;; esac
-      [ "$use_codex" -eq 1 ] || session_id="$(new_uuid)"
+      [ "$runtime" = codex ] || session_id="$(new_uuid)"
     fi
   fi
 
@@ -1138,9 +1158,9 @@ dispatch() {
   while :; do
     sessions=$((sessions + 1))
     if [ "$recover" -eq 1 ]; then
-      _model_cmd "$use_codex" "$mode" "$session_id" "$text" >"$out" 2>"$err" &
+      _model_cmd "$runtime" "$mode" "$session_id" "$text" >"$out" 2>"$err" &
     else
-      _model_cmd "$use_codex" start "" "$text" >"$out" 2>"$err" &
+      _model_cmd "$runtime" start "" "$text" >"$out" 2>"$err" &
     fi
     CLAUDE_PID=$!   # tracked so request_stop()/cleanup() can tear down this claude's process group
     pid=$CLAUDE_PID
@@ -1183,7 +1203,7 @@ dispatch() {
     [ -s "$err" ] && cat "$err" >&2
 
     last_msg="$(cat "$out" 2>/dev/null)"
-    if [ "$use_codex" -eq 1 ] && [ -z "$session_id" ]; then
+    if [ "$runtime" = codex ] && [ -z "$session_id" ]; then
       session_id="$(sed -n 's/^session id: *\([0-9A-Fa-f-]\{36\}\).*/\1/p' "$err" 2>/dev/null | head -1)"
     fi
 
