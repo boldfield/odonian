@@ -39,7 +39,7 @@ must be told the registry is http. `make fleet-builder` creates a builder with t
 Build and push images here. Update the matching pins in
 [boldfield/manifests](https://github.com/boldfield/manifests), open a PR, and merge after review:
 
-- `cp/odonian-fleet`: workers and reviewers, including the Codex auth init container.
+- `cp/odonian-fleet`: workers and reviewers, including the Codex and Muse auth init containers.
 - `lab/odonian-fleet`: mergers.
 - `cp/argocd/apps/odonian-fleet-{cp,lab}.yaml`: ArgoCD applications.
 
@@ -152,6 +152,25 @@ Running exactly one codex-capable reviewer reduces the churn (one rotation linea
 the cost of Codex reviewer (`gpt-6.1-sol` / `gpt-5.5`) throughput. `auth_mode: apikey` avoids
 rotation entirely but moves you
 from subscription to API billing.
+
+### 2c. muse auth for Muse reviewers
+
+Reviewers that run a Muse model (`muse-wonder-1.0`, `muse-wonder-full-1.0`, `muse-ember-1.0`, listed in
+`AGENT_MUSE_MODELS`) authenticate with the `muse-auth` secret, seeded from `~/.config/muse/auth.json`
+(see `secret.example.yaml`). Create it on a machine where `muse login` was run and no API key was
+stored with `muse auth`. It is for reviewers only; workers get neither the secret nor
+`AGENT_MUSE_MODELS`.
+
+Muse writes lock files and refreshed tokens next to `auth.json`, so an init container copies the
+secret into a writable `emptyDir` mounted at `/home/agent/.config/muse`. As with Codex, a refreshed
+token lives only in that pod's copy and every reviewer pod refreshes independently, so if the
+provider rotates refresh tokens the secret goes stale and must be re-created, then the reviewers
+restarted.
+
+Add the Muse models to `ODONIAN_MODELS` so tasks can name them in `review_models`, but not to
+`ODONIAN_ESCALATION_LADDER`: Muse is review-only. The harness withholds `META_API_KEY` from Muse. A
+model must not appear in both `AGENT_MUSE_MODELS` and `AGENT_CODEX_MODELS`, or the harness exits at
+startup.
 
 ### 3. Request the rollout in manifests
 

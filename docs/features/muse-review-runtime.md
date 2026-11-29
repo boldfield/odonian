@@ -1,6 +1,6 @@
 # Muse Code as a review runtime
 
-> Status: design, 2026-11-28. Not implemented.
+> Status: design, 2026-11-28. Harness and image support is implemented; the fleet rollout is pending.
 
 ## Goal
 

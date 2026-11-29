@@ -347,6 +347,8 @@ overridden per invocation.
 | `AGENT_CLAUDE_FLAGS` | empty | Extra flags appended to every `claude -p` dispatch. `sbx.sh` uses it to pass the flag a nested `claude` needs inside a sandbox. |
 | `AGENT_CODEX_MODELS` | unset | Comma-separated models to dispatch through `codex exec` instead of `claude -p`. Routing only: removing a model reroutes its tasks to `claude -p`, it does not make them unclaimable. Scoped example: `AGENT_CODEX_MODELS=gpt-6.1-sol` in a deployment whose allowlist contains that model. |
 | `AGENT_CODEX_FLAGS` | unset | Extra flags for `codex exec`, on top of the hardcoded `-c model_reasoning_effort=high`. |
+| `AGENT_MUSE_MODELS` | unset | Comma-separated models to dispatch through `muse exec` instead of `claude -p`, for reviews only. Matched exactly, like `AGENT_CODEX_MODELS`. A model listed in both `AGENT_MUSE_MODELS` and `AGENT_CODEX_MODELS` is a configuration error: the harness exits at startup and names the model. All Muse models share one account key (`meta`) for account backoff. The harness removes `META_API_KEY` from the Muse child's environment, so Muse uses the signed-in subscription session rather than pay-as-you-go API billing. Do not set it on workers, and keep Muse models off `ODONIAN_ESCALATION_LADDER`. |
+| `AGENT_MUSE_FLAGS` | unset | Extra flags for `muse exec`, added after `--model`. No reasoning effort is hardcoded; `muse exec` defaults to high and these flags can override it. |
 | `ODONIAN_ACCOUNT_MAX_WINDOW` | `604800` (7 days) | Cap, in seconds, on any single account/model backoff window. |
 | `ODONIAN_ACCOUNT_RESET_MARGIN` | `60` | Seconds added after a reset time stated by the provider CLI before the account is probed again. |
 | `ODONIAN_ACCOUNT_SIGNIN_WINDOW` | `600` (10 minutes) | How long a sign-in failure holds the whole provider account before one probe dispatch. |
@@ -375,6 +377,12 @@ Codex-routed reviewers authenticate with a `codex-auth` secret seeded from `~/.c
 That credential rotates on every refresh and revokes its predecessor, so a snapshot copied into
 several pods decays. [`deploy/fleet/README.md`](../deploy/fleet/README.md) covers the operational
 consequences and the `make codex-auth` targets.
+
+Muse-routed reviewers authenticate with a `muse-auth` secret holding `auth.json` from
+`~/.config/muse/auth.json`, created on a machine where `muse login` was run and no API key was
+stored with `muse auth`. As with Codex, a refreshed token lives only in the pod's copy, so if the
+provider rotates refresh tokens the secret goes stale and must be re-created.
+[`deploy/fleet/README.md`](../deploy/fleet/README.md) covers the setup.
 
 ### Internal injected variables (not operator tunables)
 
