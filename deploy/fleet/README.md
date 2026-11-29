@@ -156,9 +156,9 @@ from subscription to API billing.
 ### 2c. muse auth for Muse reviewers
 
 Reviewers that run a Muse model (`muse-wonder-1.0`, `muse-wonder-full-1.0`, `muse-ember-1.0`, listed in
-`AGENT_MUSE_MODELS`) authenticate with the `muse-auth` secret, seeded from `~/.config/muse/auth.json`
-(see `secret.example.yaml`). Create it on a machine where `muse login` was run and no API key was
-stored with `muse auth`. It is for reviewers only; workers get neither the secret nor
+`AGENT_MUSE_MODELS`) authenticate with the `muse-auth` secret, seeded from the `auth.json` of a `muse login` run on
+Linux with no API key stored by `muse auth` (see `secret.example.yaml`). A macOS
+`~/.config/muse/auth.json` does not work: the token is in the keychain, not the file. It is for reviewers only; workers get neither the secret nor
 `AGENT_MUSE_MODELS`.
 
 Muse writes lock files and refreshed tokens next to `auth.json`, so an init container copies the
