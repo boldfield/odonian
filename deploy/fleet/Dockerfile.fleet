@@ -72,7 +72,8 @@ RUN set -eux; \
     curl -fsSL -o /tmp/muse-install.sh https://dev.meta.ai/install.sh; \
     MUSE_INSTALL_DIR=/opt/muse MUSE_NO_MODIFY_PATH=1 bash /tmp/muse-install.sh; \
     rm -f /tmp/muse-install.sh; \
-    ln -sf /opt/muse/bin/muse /usr/local/bin/muse; \
+    test -x /opt/muse/muse; \
+    ln -sf /opt/muse/muse /usr/local/bin/muse; \
     chmod -R a+rX /opt/muse
 
 # odonian CLI + harness + the shared fleet entrypoint.
