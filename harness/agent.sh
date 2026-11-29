@@ -922,7 +922,7 @@ new_uuid() {
 redact_secrets() {
   local s="$1" name val
   for name in ODONIAN_TOKEN GH_TOKEN GITHUB_TOKEN GITLAB_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY \
-              OPENAI_API_KEY CODEX_API_KEY FORGE_TOKENS; do
+              OPENAI_API_KEY CODEX_API_KEY META_API_KEY FORGE_TOKENS; do
     val="${!name:-}"
     [ "${#val}" -ge 8 ] && s="${s//"$val"/[REDACTED]}"
   done
@@ -979,8 +979,14 @@ _model_cmd() {
   # descendant but never the harness, its monitors or anything else it starts.
   [ -n "$DISPATCH_ID" ] && export ODONIAN_DISPATCH_ID="$DISPATCH_ID"
   if [ "$runtime" = muse ]; then
-    echo "muse runtime is not implemented" >&2
-    exit 1
+    # Same command for start and resume: Muse continues a session given an existing --session-id.
+    # META_API_KEY is dropped for this child only: Muse would prefer it over the signed-in
+    # subscription session and bill it pay-as-you-go. An empty $sid (no recovery) omits --session-id.
+    local sid_args=()
+    [ -n "$sid" ] && sid_args=(--session-id "$sid")
+    # shellcheck disable=SC2086
+    exec env -u META_API_KEY muse exec --disable-approval --disable-sandbox --no-foreign-personal-context \
+      --model "$AGENT_MODEL" ${AGENT_MUSE_FLAGS:-} "${sid_args[@]}" "$text"
   fi
   if [ "$runtime" = codex ]; then
     # Everything but the subcommand goes before `resume`: `codex exec resume` takes no --sandbox.
