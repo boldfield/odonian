@@ -65,10 +65,13 @@ RUN npm install -g @openai/codex@0.162.1
 # and cannot pin a version; the image digest is the pin. It installs OUTSIDE /home/agent because
 # reviewer pods mount a volume over /home/agent. The launcher resolves symlinks to find its install
 # directory, so a symlink in /usr/local/bin is enough. MUSE_NO_AUTO_UPDATE stops the launcher from
-# replacing the CLI at run time. No credential is baked in.
+# replacing the CLI at run time. No credential is baked in. The installer needs bash (it uses
+# `set -o pipefail`), and is downloaded first so a curl failure fails the build.
 ENV MUSE_NO_AUTO_UPDATE=1
 RUN set -eux; \
-    curl -fsSL https://dev.meta.ai/install.sh | MUSE_INSTALL_DIR=/opt/muse MUSE_NO_MODIFY_PATH=1 sh; \
+    curl -fsSL -o /tmp/muse-install.sh https://dev.meta.ai/install.sh; \
+    MUSE_INSTALL_DIR=/opt/muse MUSE_NO_MODIFY_PATH=1 bash /tmp/muse-install.sh; \
+    rm -f /tmp/muse-install.sh; \
     ln -sf /opt/muse/bin/muse /usr/local/bin/muse; \
     chmod -R a+rX /opt/muse
 
