@@ -378,10 +378,10 @@ That credential rotates on every refresh and revokes its predecessor, so a snaps
 several pods decays. [`deploy/fleet/README.md`](../deploy/fleet/README.md) covers the operational
 consequences and the `make codex-auth` targets.
 
-Muse-routed reviewers authenticate with a `muse-auth` secret holding `auth.json` from
-`~/.config/muse/auth.json`, created on a machine where `muse login` was run and no API key was
-stored with `muse auth`. As with Codex, a refreshed token lives only in the pod's copy, so if the
-provider rotates refresh tokens the secret goes stale and must be re-created.
+Muse-routed reviewers authenticate with a `muse-auth` secret holding the `auth.json` written by a
+`muse login` run on Linux, with no API key stored by `muse auth`. A macOS `auth.json` does not
+work, because macOS keeps the token in the keychain. The Linux file holds an access token and no
+refresh token; when it expires the login is repeated and the secret re-created.
 [`deploy/fleet/README.md`](../deploy/fleet/README.md) covers the setup.
 
 ### Internal injected variables (not operator tunables)

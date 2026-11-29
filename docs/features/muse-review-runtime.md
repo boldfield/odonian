@@ -100,15 +100,22 @@ Muse keeps its signed-in session in `~/.config/muse/auth.json` and writes lock f
 tokens next to it, so the directory must be writable.
 
 Reviewer pods follow the Codex pattern: a `muse-auth` secret holds `auth.json`, and an init
-container copies it into an `emptyDir` mounted at `/home/agent/.config/muse`. The operator creates
-the secret from a machine where `muse login` has been run and no API key has been stored with
-`muse auth`.
+container copies it into a writable directory under the pod's home.
 
-Known limits, the same as for Codex:
+The `auth.json` must come from a `muse login` run on Linux, with no API key stored by `muse auth`.
+On macOS Muse keeps the token in the keychain and `auth.json` holds only metadata
+(`"storage": "keychain"`), so a secret made from a Mac's file carries no credential. The way that
+worked on 2026-11-28: start a Linux container with an empty directory mounted at
+`/root/.config/muse`, install Muse with Meta's installer, run `muse login`, approve the code in a
+browser, and create the secret from the `auth.json` it writes. That file had an `access_token`
+and no keychain reference.
 
-- A refreshed token lives only in the pod's `emptyDir`. If the provider rotates refresh tokens,
-  the copy in the secret goes stale and has to be re-created.
-- Every reviewer pod starts from the same credential and refreshes it independently.
+Known limits:
+
+- The Linux `auth.json` held an access token and no refresh token. How long it lasts is not
+  known. When it expires, repeat the login and re-create the secret.
+- Anything Muse rewrites in the pod's copy is lost when the pod restarts.
+- Every reviewer pod starts from the same credential.
 
 Muse also needs a writable location for session logs, because resume depends on them.
 
