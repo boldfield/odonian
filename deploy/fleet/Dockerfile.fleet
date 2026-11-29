@@ -61,6 +61,17 @@ RUN npm install -g @anthropic-ai/claude-code@2.1.301
 # See: https://www.npmjs.com/package/@openai/codex
 RUN npm install -g @openai/codex@0.162.1
 
+# Muse Code CLI (Meta), used for reviews only (`muse exec`). The installer takes the current release
+# and cannot pin a version; the image digest is the pin. It installs OUTSIDE /home/agent because
+# reviewer pods mount a volume over /home/agent. The launcher resolves symlinks to find its install
+# directory, so a symlink in /usr/local/bin is enough. MUSE_NO_AUTO_UPDATE stops the launcher from
+# replacing the CLI at run time. No credential is baked in.
+ENV MUSE_NO_AUTO_UPDATE=1
+RUN set -eux; \
+    curl -fsSL https://dev.meta.ai/install.sh | MUSE_INSTALL_DIR=/opt/muse MUSE_NO_MODIFY_PATH=1 sh; \
+    ln -sf /opt/muse/bin/muse /usr/local/bin/muse; \
+    chmod -R a+rX /opt/muse
+
 # odonian CLI + harness + the shared fleet entrypoint.
 COPY --from=odonian-builder /out/odonian /usr/local/bin/odonian
 COPY harness/ /harness/
@@ -90,6 +101,10 @@ RUN PDF_URL=https://cdn.factcheck.org/UploadedFiles/SOCM-2025-11374_Redacted.pdf
 # This ensures the worker/reviewer runtime can render SVGs with rsvg-convert.
 # Tests a synthetic SVG containing geometry and text.
 RUN /usr/local/bin/svg-smoke-check.sh
+
+# Verify the Muse CLI runs as the runtime user with an empty HOME, so the build fails if it only
+# works with files under the build-time home. Prints the installed version into the build log.
+RUN set -eux; d="$(mktemp -d)"; HOME="$d" muse --version; rm -rf "$d"
 
 # Rust toolchain (per-user via rustup) — many faictory tools are Rust crates.
 # rustfmt + clippy are required for sigil's `make check` (and the CI rustfmt gate): the minimal

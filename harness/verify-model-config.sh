@@ -126,6 +126,14 @@ verify_runtime_compatibility() {
   else
     say "  ⚠ codex CLI not on PATH (review-only tasks may fail if GPT models are used)"
   fi
+
+  if command -v muse >/dev/null 2>&1; then
+    say "  ✓ muse CLI found"
+  elif [ -n "${AGENT_MUSE_MODELS:-}" ]; then
+    die "muse CLI not on PATH but AGENT_MUSE_MODELS is set: $AGENT_MUSE_MODELS"
+  else
+    say "  ⚠ muse CLI not on PATH (only needed when AGENT_MUSE_MODELS is set)"
+  fi
 }
 
 say "Verifying model configuration…"
