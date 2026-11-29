@@ -122,6 +122,7 @@ for a in "$@"; do
 done
 echo "$(date +%s.%N) START n=$n task=$t sid=${sid:-none} resume=${res:-none} agent=${AGENT_ID:-}" >> "$L"
 echo "$(date +%s.%N) ARGS n=$n $*" >> "$L"
+echo "$(date +%s.%N) ENV n=$n meta=${META_API_KEY:-unset} other=${FAKE_OTHER_VAR:-unset}" >> "$L"
 trap 'echo "$(date +%s.%N) TERM n=$n task=$t" >> "$L"; exit 143' TERM
 if [ "$n" -gt 1 ]; then
   pm="$(cat "$FAKE_DIR/mon.pgid.$((n - 1))" 2>/dev/null)"
@@ -172,6 +173,11 @@ cat > "$BIN/codex" <<EOF
 FAKE_FLAVOR=codex exec "$BIN/claude" "\$@"
 EOF
 chmod +x "$BIN/codex"
+cat > "$BIN/muse" <<EOF
+#!/usr/bin/env bash
+FAKE_FLAVOR=muse exec "$BIN/claude" "\$@"
+EOF
+chmod +x "$BIN/muse"
 
 # ------------------------------- scenario plumbing -------------------------------
 SCN=0
@@ -179,7 +185,7 @@ new_scenario() {
   FAKE_DIR="$TMP/s$((++SCN))"; mkdir -p "$FAKE_DIR"; export FAKE_DIR
   : > "$FAKE_DIR/calls.log"; : > "$FAKE_DIR/claude.log"
   export ODONIAN_HOME="$TMP/home$SCN"; mkdir -p "$ODONIAN_HOME"
-  unset ODONIAN_MAX_RESUMES ODONIAN_SESSION_RECOVERY AGENT_CODEX_MODELS FAKE_TRACK
+  unset ODONIAN_MAX_RESUMES ODONIAN_SESSION_RECOVERY AGENT_CODEX_MODELS AGENT_MUSE_MODELS AGENT_MUSE_FLAGS META_API_KEY FAKE_OTHER_VAR FAKE_TRACK
   echo '[{"id":"A","model":"x","kind":"implement","state":"ready"}]' > "$FAKE_DIR/tasks.json"
   echo '{"track":"build","state":"ready"}' > "$FAKE_DIR/show.A"
 }
@@ -420,6 +426,41 @@ check "the model ran once (no resume without a session id)" test "$(starts)" -eq
 check "the task was blocked" test "$(calls transition | grep -c ' A to=blocked$')" -eq 1
 check "the note says it could not be resumed" grep -q "cannot be resumed" "$FAKE_DIR/transition.note"
 end_scenario
+
+echo "Scenario 13: a muse model is started with 'muse exec', the safety flags and a session id, then resumed with the same id"
+new_scenario
+export AGENT_MUSE_MODELS=x
+printf 'claim,run=3\nsubmit,run=1\n' > "$FAKE_DIR/claude.seq"
+start_agent; finish
+check "the model ran twice" test "$(starts)" -eq 2
+sid1="$(start_line 1 | field sid)"
+check "session 1 was started with a UUID --session-id" is_uuid "$sid1"
+check "session 1 is 'muse exec' with the three safety flags and --model x" grep -q "ARGS n=1 exec --disable-approval --disable-sandbox --no-foreign-personal-context --model x --session-id $sid1 You are" "$FAKE_DIR/claude.log"
+check "session 2 is 'muse exec' with the SAME --session-id and the resume prompt" grep -q "ARGS n=2 exec --disable-approval --disable-sandbox --no-foreign-personal-context --model x --session-id $sid1 You are running headless" "$FAKE_DIR/claude.log"
+check "no resume subcommand or --resume flag is used" bash -c "! grep ' ARGS ' '$FAKE_DIR/claude.log' | sed 's/ You are .*//' | grep -q -e ' resume' -e '--resume'"
+check "--yolo and --trust-workspace are never passed" bash -c "! grep ' ARGS ' '$FAKE_DIR/claude.log' | grep -q -e '--yolo' -e '--trust-workspace'"
+check "the task was not blocked" test "$(ncalls transition)" -eq 0
+monitor_lifecycle 2
+end_scenario
+
+echo "Scenario 14: META_API_KEY is removed from the muse process only; AGENT_MUSE_FLAGS goes before --session-id"
+new_scenario
+export AGENT_MUSE_MODELS=x META_API_KEY=meta-secret-value FAKE_OTHER_VAR=keepme
+export AGENT_MUSE_FLAGS="--reasoning-effort low"
+printf 'claim,run=1\nsubmit,run=1\n' > "$FAKE_DIR/claude.seq"
+start_agent; finish
+check "muse did not see META_API_KEY" bash -c "! grep -q 'meta=meta-secret-value' '$FAKE_DIR/claude.log' && grep -q ' ENV n=1 meta=unset ' '$FAKE_DIR/claude.log'"
+check "AGENT_MUSE_FLAGS appears before --session-id" grep -q "ARGS n=1 exec .*--model x --reasoning-effort low --session-id " "$FAKE_DIR/claude.log"
+end_scenario
+
+echo "Scenario 15: a claude dispatch still sees the variables it saw before"
+new_scenario
+export META_API_KEY=meta-secret-value FAKE_OTHER_VAR=keepme
+printf 'claim,run=1\nsubmit,run=1\n' > "$FAKE_DIR/claude.seq"
+start_agent; finish
+check "claude saw an unrelated variable" grep -q " ENV n=1 meta=meta-secret-value other=keepme" "$FAKE_DIR/claude.log"
+end_scenario
+unset META_API_KEY FAKE_OTHER_VAR AGENT_MUSE_FLAGS AGENT_MUSE_MODELS
 
 echo
 echo "passed: $pass_count  failed: $fail_count"
