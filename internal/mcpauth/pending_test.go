@@ -199,3 +199,25 @@ func TestPendingConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestTakeForCallbackRefusesUnconsented(t *testing.T) {
+	s, _ := newTestStore()
+	sid, _ := s.Create(testParams)
+	// An unconsented entry that nevertheless carries a known upstream state.
+	s.mu.Lock()
+	s.bySession[sid].UpstreamState = "known-state"
+	s.mu.Unlock()
+	if _, ok := s.TakeForCallback(sid, "known-state"); ok {
+		t.Fatal("unconsented request was taken")
+	}
+	if _, ok := s.Get(sid); !ok {
+		t.Fatal("unconsented request was consumed by refused take")
+	}
+	p, err := s.MarkConsented(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.TakeForCallback(sid, p.UpstreamState); !ok {
+		t.Fatal("request not completable after consent")
+	}
+}
