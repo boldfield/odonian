@@ -46,6 +46,7 @@ var validBranch = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // Concrete implementations (sqliteStore) satisfy this interface.
 type Store interface {
 	ResearchPermitStore
+	MCPCredentialStore
 	Close() error
 	Conn() *sql.DB
 	Now() time.Time
