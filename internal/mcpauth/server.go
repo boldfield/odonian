@@ -29,9 +29,13 @@ func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	newAuthorizer(cfg).register(mux)
+	authorize := http.NewServeMux()
+	newAuthorizer(cfg).register(authorize)
+	mux.Handle("/oauth/authorize", limitByAddr(cfg, newAddrLimiter(), authorize))
 	registerMetadata(mux, cfg)
-	RegisterToken(mux, s)
+	token := http.NewServeMux()
+	RegisterToken(token, s)
+	mux.Handle("/oauth/token", limitByAddr(cfg, newAddrLimiter(), token))
 	mux.Handle("POST /mcp", mcpHandler(cfg, s))
 	return mux
 }
