@@ -175,7 +175,7 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		printUsage()
 		return nil
-	case "projects", "tasks", "show", "claim", "submit", "heartbeat", "unclaim", "next", "promote", "transition", "update", "project", "merge", "pending", "diff", "approve", "reject", "wt-ensure", "pr-feedback", "research-policy", "research-status", "permit-renew", "permit-finalize", "priority":
+	case "projects", "tasks", "show", "claim", "submit", "heartbeat", "unclaim", "next", "promote", "transition", "update", "project", "merge", "pending", "diff", "approve", "reject", "wt-ensure", "pr-feedback", "research-policy", "research-status", "permit-renew", "permit-finalize", "priority", "mcp":
 		return runClient(args[1], args[2:])
 	default:
 		if evaluationVerbs[args[1]] {
@@ -201,6 +201,8 @@ Commands:
   projects               List all projects
   project                Show project details
   tasks                  List tasks for a project
+  mcp grants list        List MCP sign-in grants
+  mcp grants revoke <id> Revoke an MCP sign-in grant
   pending                List pending tasks in review or approved states
   show                   Show task details
   diff                   Show pull request diff for a task
@@ -536,6 +538,8 @@ func runClient(verb string, args []string) error {
 		return executeProject(ctx, baseURL, token, jsonOutput, args, os.Stdout)
 	case "tasks":
 		return executeTasks(ctx, baseURL, token, jsonOutput, args, os.Stdout)
+	case "mcp":
+		return executeMCP(ctx, baseURL, token, jsonOutput, args, os.Stdout)
 	case "pending":
 		return executePending(ctx, baseURL, token, jsonOutput, args, os.Stdout)
 	case "show":
