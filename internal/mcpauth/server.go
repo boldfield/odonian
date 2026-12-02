@@ -3,6 +3,8 @@ package mcpauth
 import (
 	"net/http"
 	"time"
+
+	"github.com/boldfield/odonian/internal/store"
 )
 
 const (
@@ -15,13 +17,16 @@ const (
 )
 
 // NewMux builds the MCP listener's mux. Later tasks add routes here.
-func NewMux(cfg *Config) *http.ServeMux {
+func NewMux(cfg *Config, st store.MCPCredentialStore) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	registerMetadata(mux, cfg)
+	if st != nil {
+		mux.Handle("POST /mcp", mcpHandler(cfg, st))
+	}
 	return mux
 }
 
@@ -47,10 +52,10 @@ func Wrap(cfg *Config, next http.Handler) http.Handler {
 }
 
 // NewServer returns the MCP http.Server for cfg.
-func NewServer(cfg *Config) *http.Server {
+func NewServer(cfg *Config, st store.MCPCredentialStore) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           Wrap(cfg, NewMux(cfg)),
+		Handler:           Wrap(cfg, NewMux(cfg, st)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

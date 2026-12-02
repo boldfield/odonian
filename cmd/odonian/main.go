@@ -503,7 +503,7 @@ func runServer() {
 
 	var mcpServer *http.Server
 	if mcpConfig != nil {
-		mcpServer = mcpauth.NewServer(mcpConfig)
+		mcpServer = mcpauth.NewServer(mcpConfig, s)
 		log.Printf("MCP listening on %s", mcpConfig.Addr)
 		go func() {
 			if err := mcpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
