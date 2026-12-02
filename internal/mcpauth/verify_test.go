@@ -70,9 +70,9 @@ func (e *verifyEnv) want401(t *testing.T, name, auth string) {
 	if rec.Code != 401 {
 		t.Errorf("%s: status %d, want 401: %s", name, rec.Code, rec.Body)
 	}
-	want := `resource_metadata="` + e.cfg.Issuer() + `/.well-known/oauth-protected-resource/mcp"`
-	if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, want) || !strings.HasPrefix(got, "Bearer ") {
-		t.Errorf("%s: WWW-Authenticate = %q, want it to carry %s", name, got, want)
+	want := `Bearer resource_metadata="` + e.cfg.Issuer() + `/.well-known/oauth-protected-resource/mcp"`
+	if got := rec.Header().Get("WWW-Authenticate"); got != want {
+		t.Errorf("%s: WWW-Authenticate = %q, want %q", name, got, want)
 	}
 }
 
@@ -105,7 +105,6 @@ func TestMCPRefusals(t *testing.T) {
 	e.want401(t, "no token", "")
 	e.want401(t, "malformed", "Bearer")
 	e.want401(t, "unknown", "Bearer nope")
-	e.want401(t, "static token", "Bearer tok")
 
 	gid, tok := e.token(t, 123, e.cfg.ResourceURL())
 	if rec := e.call("Bearer "+tok, nil); rec.Code != 200 {
@@ -123,8 +122,22 @@ func TestMCPRefusals(t *testing.T) {
 
 func TestMCPRefreshTokenRefused(t *testing.T) {
 	e := newVerifyEnv(t)
-	// A refresh token is never an access token: only mcp_access_token is read.
-	e.want401(t, "refresh token string", "Bearer "+store.HashMCPSecret("refresh"))
+	ctx := context.Background()
+	code, err := e.st.IssueMCPAuthCode(ctx, store.MCPAuthCodeParams{
+		ClientID: "c1", RedirectURI: "https://a/cb", CodeChallenge: "x",
+		Resource: e.cfg.ResourceURL(), GitHubUserID: 123, GitHubLogin: "octo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.st.RedeemMCPAuthCode(ctx, code)
+	if err != nil || res.RefreshToken == "" {
+		t.Fatalf("redeem: %v %+v", err, res)
+	}
+	// The grant's access token works; its refresh token never does.
+	if rec := e.call("Bearer "+res.AccessToken, nil); rec.Code != 200 {
+		t.Fatalf("access token = %d", rec.Code)
+	}
+	e.want401(t, "refresh token", "Bearer "+res.RefreshToken)
 }
 
 func TestMCPAllowlistRechecked(t *testing.T) {

@@ -53,6 +53,22 @@ func mcpHandler(cfg *Config, st store.MCPCredentialStore) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		inner.ServeHTTP(w, r)
+		inner.ServeHTTP(&exactChallenge{ResponseWriter: w, value: `Bearer resource_metadata="` + cfg.ResourceMetadataURL() + `"`}, r)
 	})
 }
+
+// exactChallenge rewrites the SDK's 401 challenge, which adds error="invalid_token" for
+// rejected tokens, to the single form the design specifies.
+type exactChallenge struct {
+	http.ResponseWriter
+	value string
+}
+
+func (w *exactChallenge) WriteHeader(code int) {
+	if code == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", w.value)
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *exactChallenge) Unwrap() http.ResponseWriter { return w.ResponseWriter }
