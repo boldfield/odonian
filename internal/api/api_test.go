@@ -11857,3 +11857,41 @@ func TestHoldReleaseAndPatchRecordActor(t *testing.T) {
 		t.Errorf("await_checks update: actor = %q, want system", got)
 	}
 }
+
+// TestPatchReviewModelsAndDepsRecordsActorForBoth checks one PATCH changing review_models and
+// depends_on records the supplied actor on both the review_models_changed and task_updated events.
+func TestPatchReviewModelsAndDepsRecordsActorForBoth(t *testing.T) {
+	e := newContEnv(t)
+	taskID, projectID := e.newParent()
+	var created []store.Task
+	other := []store.TaskInput{{Title: "Other", Spec: "Other work", DocumentID: e.get(taskID).DocumentID, Model: "haiku", Track: "build"}}
+	if err := json.Unmarshal(e.mustCall("POST", "/projects/"+projectID+"/tasks", other, http.StatusCreated), &created); err != nil || len(created) != 1 {
+		t.Fatalf("failed to create the second task: %v", err)
+	}
+	models := []string{"opus", "sonnet"}
+	if len(e.get(taskID).ReviewModels) == 2 && e.get(taskID).ReviewModels[0] == "opus" {
+		models = []string{"sonnet"}
+	}
+	e.mustCall("PATCH", "/tasks/"+taskID, map[string]interface{}{
+		"review_models": models, "depends_on": []string{created[0].ID}, "actor": "mcp:bob",
+	}, http.StatusOK)
+
+	var evs []store.Event
+	if err := json.Unmarshal(e.mustCall("GET", "/tasks/"+taskID+"/events", nil, http.StatusOK), &evs); err != nil {
+		t.Fatalf("decode events: %v", err)
+	}
+	for _, kind := range []string{"review_models_changed", "task_updated"} {
+		found := false
+		for _, ev := range evs {
+			if ev.Kind == kind {
+				found = true
+				if ev.Actor != "mcp:bob" {
+					t.Errorf("%s actor = %q, want mcp:bob", kind, ev.Actor)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no %s event in %+v", kind, evs)
+		}
+	}
+}
