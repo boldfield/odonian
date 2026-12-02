@@ -30,8 +30,9 @@ func NewMux(cfg *Config, s ServerStore, a *mcptools.Adapter) *http.ServeMux {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
+	newAuthorizer(cfg).register(mux)
 	registerMetadata(mux, cfg)
-	RegisterToken(mux, s)
+	RegisterToken(mux, cfg, s)
 	mux.Handle("POST /mcp", mcpHandler(cfg, s, a))
 	return mux
 }

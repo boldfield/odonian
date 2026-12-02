@@ -23,16 +23,19 @@ func NewServer(a *Adapter) *mcp.Server {
 		Description: "Returns the signed-in GitHub login and numeric id. Use it to check a connection.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, whoami)
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_projects",
-		Description: "Lists projects. Returns up to limit rows and has_more when there are more.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, a.listProjects)
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_documents",
-		Description: "Lists a project's documents. Returns up to limit rows and has_more when there are more.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, a.listDocuments)
+	// Without an adapter there is nothing for the REST-backed tools to call.
+	if a != nil {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "list_projects",
+			Description: "Lists projects. Returns up to limit rows and has_more when there are more.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.listProjects)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "list_documents",
+			Description: "Lists a project's documents. Returns up to limit rows and has_more when there are more.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.listDocuments)
+	}
 	return s
 }
 
