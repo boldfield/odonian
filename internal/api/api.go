@@ -452,6 +452,24 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 	s.encodeJSON(w, http.StatusOK, project)
 }
 
+// maxListLimit is the largest accepted value of the optional limit query parameter.
+const maxListLimit = 1000
+
+// parseLimit reads the optional limit query parameter: absent returns 0 (no limit);
+// anything but an integer in 1..maxListLimit writes a 400 and returns ok=false.
+func (s *Server) parseLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	q := r.URL.Query()
+	if !q.Has("limit") {
+		return 0, true
+	}
+	n, err := strconv.Atoi(q.Get("limit"))
+	if err != nil || n < 1 || n > maxListLimit {
+		s.errorResponse(w, http.StatusBadRequest, "INVALID_LIMIT", "limit must be an integer from 1 to 1000")
+		return 0, false
+	}
+	return n, true
+}
+
 // handleListProjects handles GET /projects to list projects with optional filters.
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	filter := store.ProjectListFilter{}
@@ -479,6 +497,12 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	if includeSuperseded := r.URL.Query().Get("include_superseded"); includeSuperseded == "true" {
 		filter.IncludeSuperseded = true
 	}
+
+	limit, ok := s.parseLimit(w, r)
+	if !ok {
+		return
+	}
+	filter.Limit = limit
 
 	projects, err := s.store.ListProjects(r.Context(), filter)
 	if err != nil {
@@ -543,8 +567,13 @@ func (s *Server) handleListDocuments(w http.ResponseWriter, r *http.Request) {
 		kind = &kindQuery
 	}
 
+	limit, ok := s.parseLimit(w, r)
+	if !ok {
+		return
+	}
+
 	// List documents
-	docs, err := s.store.ListDocuments(r.Context(), id, kind)
+	docs, err := s.store.ListDocumentsLimit(r.Context(), id, kind, limit)
 	if err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "LIST_ERROR", "Failed to list documents")
 		return
@@ -624,7 +653,20 @@ func (s *Server) handleGetTaskEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, err := s.store.ListEvents(r.Context(), id)
+	limit, ok := s.parseLimit(w, r)
+	if !ok {
+		return
+	}
+	var newestFirst bool
+	switch r.URL.Query().Get("order") {
+	case "", "asc":
+	case "desc":
+		newestFirst = true
+	default:
+		s.errorResponse(w, http.StatusBadRequest, "INVALID_ORDER", "order must be 'asc' or 'desc'")
+		return
+	}
+	events, err := s.store.ListEventsLimit(r.Context(), id, newestFirst, limit)
 	if err != nil {
 		s.errorResponse(w, http.StatusInternalServerError, "GET_ERROR", "Failed to get task events")
 		return
