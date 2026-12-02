@@ -1,6 +1,7 @@
 package store
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -85,5 +86,45 @@ func BenchmarkListTasksLineage(b *testing.B) {
 		if _, err := f.store.ListTasks(f.ctx, f.projectID, TaskListFilter{IncludeSuperseded: true}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestListTasksLimitIsPrefixOfUnlimited(t *testing.T) {
+	f := newPriorityFixture(t)
+	f.lineageList()
+	state := "ready"
+	filters := map[string]TaskListFilter{
+		"none":      {},
+		"claimable": {Claimable: true},
+		"state":     {State: &state},
+		"summary":   {OmitBodies: true},
+	}
+	for name, filter := range filters {
+		t.Run(name, func(t *testing.T) {
+			full, err := f.store.ListTasks(f.ctx, f.projectID, filter)
+			if err != nil {
+				t.Fatalf("ListTasks: %v", err)
+			}
+			if len(full) < 3 {
+				t.Fatalf("need at least 3 tasks, got %d", len(full))
+			}
+			for n := 1; n <= len(full); n++ {
+				limited := filter
+				limited.Limit = n
+				got, err := f.store.ListTasks(f.ctx, f.projectID, limited)
+				if err != nil {
+					t.Fatalf("ListTasks limit %d: %v", n, err)
+				}
+				if !reflect.DeepEqual(got, full[:n]) {
+					t.Fatalf("limit %d is not the prefix of the unlimited list", n)
+				}
+			}
+			over := filter
+			over.Limit = len(full) + 5
+			got, err := f.store.ListTasks(f.ctx, f.projectID, over)
+			if err != nil || !reflect.DeepEqual(got, full) {
+				t.Fatalf("limit above length: err %v, equal %v", err, reflect.DeepEqual(got, full))
+			}
+		})
 	}
 }

@@ -718,6 +718,12 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		filter.IncludeSuperseded = true
 	}
 
+	limit, ok := s.parseLimit(w, r)
+	if !ok {
+		return
+	}
+	filter.Limit = limit
+
 	fieldsSummary := r.URL.Query().Get("fields") == "summary"
 	filter.OmitBodies = fieldsSummary
 

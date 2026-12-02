@@ -338,7 +338,8 @@ does not itself verify the forge merge; direct no-op completion does not create 
    `in_progress` with an expired lease, is not held, and every dependency (including a `parent` or sibling `child` dependency) is `done`; the
    `claimable`, `dependency_status` and `blocked_by` fields of `continuation.created_children`
    report this. The `GET /projects/{id}/tasks?claimable=true&model=<model>` list shows eligible
-   research children with no manual promotion.
+   research children with no manual promotion. The list also accepts `limit=<1..1000>` to
+   return only the first N tasks of the same ordered list (still a bare array).
 
 Minimal manifest (one child; up to 3 are allowed):
 
