@@ -16,17 +16,22 @@ const (
 	idleTimeout       = 120 * time.Second
 )
 
-// NewMux builds the MCP listener's mux. Later tasks add routes here.
-func NewMux(cfg *Config, st store.MCPCredentialStore) *http.ServeMux {
+// ServerStore is the persistence the MCP listener needs: the token endpoint and the /mcp verifier.
+type ServerStore interface {
+	TokenStore
+	store.MCPCredentialStore
+}
+
+// NewMux builds the MCP listener's mux, serving the token endpoint and /mcp from s. Later tasks add routes here.
+func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	registerMetadata(mux, cfg)
-	if st != nil {
-		mux.Handle("POST /mcp", mcpHandler(cfg, st))
-	}
+	RegisterToken(mux, s)
+	mux.Handle("POST /mcp", mcpHandler(cfg, s))
 	return mux
 }
 
@@ -52,10 +57,10 @@ func Wrap(cfg *Config, next http.Handler) http.Handler {
 }
 
 // NewServer returns the MCP http.Server for cfg.
-func NewServer(cfg *Config, st store.MCPCredentialStore) *http.Server {
+func NewServer(cfg *Config, s ServerStore) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           Wrap(cfg, NewMux(cfg, st)),
+		Handler:           Wrap(cfg, NewMux(cfg, s)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
