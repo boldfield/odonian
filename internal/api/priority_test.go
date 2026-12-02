@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -1282,5 +1283,51 @@ func TestInheritedPrioritySerialization(t *testing.T) {
 	code, detail = doAuthedJSON(t, server, "GET", "/tasks/"+anchor.ID, nil)
 	if code != http.StatusOK || detail["priority"] != frontPriority || detail["topic_anchor_id"] != anchor.ID {
 		t.Errorf("anchor detail priority/topic_anchor_id wrong: %v", detail)
+	}
+}
+
+func TestListTasksLimit(t *testing.T) {
+	server := setupTestServer(t, "test-token")
+	projectID, docID := setupProjectAndDocumentForTest(t, server)
+	for i := 0; i < 3; i++ {
+		createTestTask(t, server, projectID, docID)
+	}
+	get := func(query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/projects/"+projectID+"/tasks"+query, nil)
+		req.Header.Set("Authorization", "Bearer test-token")
+		w := httptest.NewRecorder()
+		server.mux.ServeHTTP(w, req)
+		return w
+	}
+
+	w := get("?limit=2")
+	if w.Code != http.StatusOK {
+		t.Fatalf("limit=2: status %d", w.Code)
+	}
+	var two []store.Task
+	if err := json.Unmarshal(w.Body.Bytes(), &two); err != nil || len(two) != 2 {
+		t.Fatalf("limit=2: want bare array of 2, got %v (%s)", err, w.Body.String())
+	}
+
+	for _, bad := range []string{"0", "-1", "abc", "1001", ""} {
+		if w := get("?limit=" + bad); w.Code != http.StatusBadRequest {
+			t.Errorf("limit=%s: want 400, got %d", bad, w.Code)
+		}
+	}
+	if w := get("?limit=1000"); w.Code != http.StatusOK {
+		t.Errorf("limit=1000: want 200, got %d", w.Code)
+	}
+
+	// Without limit the body is exactly the unlimited store result encoded the same way.
+	tasks, err := server.store.ListTasks(context.Background(), projectID, store.TaskListFilter{})
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	var want bytes.Buffer
+	if err := json.NewEncoder(&want).Encode(tasks); err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	if got := get("").Body.String(); got != want.String() {
+		t.Fatalf("unlimited body differs from store result:\n%s\n%s", got, want.String())
 	}
 }
