@@ -1780,6 +1780,53 @@ curl -X POST -H "Authorization: Bearer token" \
 
 ---
 
+### MCP grants
+
+Operator view of MCP sign-ins (see `docs/features/mcp-server.md`). These routes are on the REST
+listener only and work whether or not the MCP feature is enabled. Responses never contain a token
+or token hash.
+
+#### `GET /mcp/grants`
+
+List every grant, oldest first. Returns `[]` when there are none.
+
+```bash
+curl -H "Authorization: Bearer token" https://api.example.com/mcp/grants
+```
+
+**Response (200 OK):**
+```json
+[
+  {
+    "id": "9d1c0f0e-3b1a-4c1e-8a57-0a1b2c3d4e5f",
+    "github_user_id": 12345,
+    "github_login": "octocat",
+    "client_id": "claude",
+    "resource": "https://mcp.example.com/mcp",
+    "created_at": "2026-06-05T21:00:00.000000000Z",
+    "last_refreshed_at": null,
+    "expires_at": "2026-07-05T21:00:00.000000000Z",
+    "revoked_at": null,
+    "revoked_reason": ""
+  }
+]
+```
+
+#### `DELETE /mcp/grants/{id}`
+
+Revoke a grant with reason `operator`; this ends all of its tokens.
+
+```bash
+curl -X DELETE -H "Authorization: Bearer token" \
+  https://api.example.com/mcp/grants/9d1c0f0e-3b1a-4c1e-8a57-0a1b2c3d4e5f
+```
+
+**Response:** `200 OK` with the grant object (`revoked_at` set, `revoked_reason: "operator"`);
+`404 NOT_FOUND` if the id is unknown, or `500 REVOKE_ERROR` on failure. Revoking an already
+revoked grant returns it unchanged.
+
+---
+
 ## Evaluation Campaigns
 
 Evaluation campaigns compare candidate reviewer versions on frozen samples of past review work.

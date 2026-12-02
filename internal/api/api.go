@@ -111,6 +111,9 @@ func New(s store.Store, authToken string, leaseTTL time.Duration, maxReviewRound
 	mux.HandleFunc("POST /research/permits/{permit_id}/finalize", wrapProtected("POST /research/permits/{permit_id}/finalize", server.handleFinalizeResearchPermit))
 
 	// Evaluation endpoints (protected): isolated reviewer-comparison lifecycle.
+	// MCP grant endpoints (protected; REST listener only)
+	mux.HandleFunc("GET /mcp/grants", wrapProtected("GET /mcp/grants", server.handleListMCPGrants))
+	mux.HandleFunc("DELETE /mcp/grants/{id}", wrapProtected("DELETE /mcp/grants/{id}", server.handleRevokeMCPGrant))
 	mux.HandleFunc("PUT /evaluation/pools/{id}", wrapProtected("PUT /evaluation/pools/{id}", server.handleConfigureEvaluationPool))
 	mux.HandleFunc("GET /evaluation/pools/{id}", wrapProtected("GET /evaluation/pools/{id}", server.handleGetEvaluationPool))
 	mux.HandleFunc("POST /evaluation/campaigns", wrapProtected("POST /evaluation/campaigns", server.handleCreateEvaluationCampaign))
