@@ -53,7 +53,7 @@ func TestMCPAndRESTListenersAreIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mcp := httptest.NewServer(mcpauth.NewServer(cfg).Handler)
+	mcp := httptest.NewServer(mcpauth.NewServer(cfg, s).Handler)
 	t.Cleanup(mcp.Close)
 
 	// REST routes are not reachable on the MCP listener, and need no token to be refused.
