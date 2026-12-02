@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -42,6 +43,18 @@ func newTokenEnv(t *testing.T) *tokenEnv {
 	mux := http.NewServeMux()
 	RegisterToken(mux, cfg, s)
 	return &tokenEnv{t: t, s: s, now: &now, h: mux, cfg: cfg}
+}
+
+// withSecondClient registers client "b" so a request can name a configured client that does not own the grant.
+func (e *tokenEnv) withSecondClient() {
+	e.cfg.Clients = append(e.cfg.Clients, Client{ClientID: "b", Name: "B", RedirectURIs: []string{"https://b.example/cb"}})
+}
+
+// failRevokeStore fails every grant revocation.
+type failRevokeStore struct{ store.Store }
+
+func (failRevokeStore) RevokeMCPGrant(context.Context, string, string) error {
+	return errors.New("revoke failed")
 }
 
 func (e *tokenEnv) issue() string {
@@ -155,11 +168,12 @@ func TestTokenRefusals(t *testing.T) {
 		}
 	}
 	cases := map[string]map[string]string{
-		"unknown code":   {"code": "nope"},
-		"wrong client":   {"client_id": "b"},
-		"wrong verifier": {"code_verifier": strings.Repeat("x", 50)},
-		"wrong resource": {"resource": "https://other/mcp"},
-		"wrong redirect": {"redirect_uri": "https://a.example/other"},
+		"unknown code":        {"code": "nope"},
+		"wrong client":        {"client_id": "b"},
+		"unregistered client": {"client_id": "c"},
+		"wrong verifier":      {"code_verifier": strings.Repeat("x", 50)},
+		"wrong resource":      {"resource": "https://other/mcp"},
+		"wrong redirect":      {"redirect_uri": "https://a.example/other"},
 	}
 	for name, over := range cases {
 		if got := errCode(t, e.form(code, over)); got != "invalid_grant" {
@@ -307,6 +321,7 @@ func TestRefreshSuccess(t *testing.T) {
 
 func TestRefreshRefusals(t *testing.T) {
 	e := newTokenEnv(t)
+	e.withSecondClient()
 	access, refresh := e.tokens()
 	for _, p := range []string{"refresh_token", "client_id"} {
 		if got := errCode(t, e.refresh(refresh, map[string]string{p: ""})); got != "invalid_request" {
@@ -371,6 +386,7 @@ func TestRefreshReplayRevokesGrant(t *testing.T) {
 
 func TestRefreshWrongClientDoesNotRevoke(t *testing.T) {
 	e := newTokenEnv(t)
+	e.withSecondClient()
 	_, refresh := e.tokens()
 	// Even a used token presented by the wrong client must not revoke the grant.
 	next, refresh2 := decodeTokens(t, e.refresh(refresh, nil))
@@ -398,5 +414,18 @@ func TestRefreshPastGrantEnd(t *testing.T) {
 	*e.now = e.now.Add(store.MCPGrantLifetime + time.Minute)
 	if got := errCode(t, e.refresh(refresh, nil)); got != "invalid_grant" {
 		t.Errorf("past grant end: %s", got)
+	}
+}
+
+func TestRefreshReplayRevokeFailureIsServerError(t *testing.T) {
+	e := newTokenEnv(t)
+	_, refresh := e.tokens()
+	decodeTokens(t, e.refresh(refresh, nil))
+	mux := http.NewServeMux()
+	RegisterToken(mux, e.cfg, failRevokeStore{e.s})
+	e.h = mux
+	rec := e.refresh(refresh, nil)
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "server_error") {
+		t.Errorf("replay with failed revoke: %d %s", rec.Code, rec.Body)
 	}
 }
