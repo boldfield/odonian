@@ -709,6 +709,7 @@ curl -H "Authorization: Bearer token" \
 - `claimable` (optional): If `true`, only return tasks in `ready`, or `in_progress` with an expired lease, that are not held and have all dependencies done.
 - `include_archived` (optional): If `true`, include archived tasks; otherwise they are hidden.
 - `include_superseded` (optional): If `true`, include superseded tasks; otherwise they are hidden even when filtering by `state=superseded`.
+- `limit` (optional): A positive integer, at most 1000; anything else returns `400 INVALID_LIMIT`. Returns only the first `limit` tasks of the list an unlimited call would return, in the same order. The response stays a bare array. Combines with every other parameter.
 - `fields` (optional): `summary` omits `spec` and `result` while retaining the other task fields. Omitted or unrecognized values return the full listing representation. Fetch `GET /tasks/{id}` for the full task with dependencies and links.
 
 **Response (200 OK):**
@@ -874,6 +875,9 @@ curl -X POST -H "Authorization: Bearer token" \
   "updated_at": "2026-06-05T21:00:30.000000000Z"
 }
 ```
+
+The request body is optional. A JSON body `{"actor": "<name>"}` records that actor on the
+`backlog->ready` transition event; with no body, `{}`, or no `actor`, the event's actor is `system`.
 
 **Status Codes:**
 - `200 OK`: Task promoted successfully

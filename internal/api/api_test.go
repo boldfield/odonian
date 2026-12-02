@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11893,5 +11894,60 @@ func TestPatchReviewModelsAndDepsRecordsActorForBoth(t *testing.T) {
 		if !found {
 			t.Errorf("no %s event in %+v", kind, evs)
 		}
+
+// TestPromoteTaskOptionalActorBody verifies promote works with no body, {}, and an actor.
+func TestPromoteTaskOptionalActorBody(t *testing.T) {
+	cases := []struct {
+		name, body, wantActor string
+	}{
+		{"no body", "", "system"},
+		{"empty object", "{}", "system"},
+		{"actor", `{"actor":"x"}`, "x"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := setupTestServer(t, "test-token")
+			authHeader := "Bearer test-token"
+			projectID, docID := setupProjectAndDocument(t, server, authHeader)
+
+			taskBody, _ := json.Marshal([]store.TaskInput{{Title: "T", Spec: "s", DocumentID: docID}})
+			createReq := httptest.NewRequest("POST", "/projects/"+projectID+"/tasks", bytes.NewReader(taskBody))
+			createReq.Header.Set("Authorization", authHeader)
+			createReq.Header.Set("Content-Type", "application/json")
+			createW := httptest.NewRecorder()
+			server.mux.ServeHTTP(createW, createReq)
+			var created []store.Task
+			json.NewDecoder(createW.Body).Decode(&created)
+			taskID := created[0].ID
+
+			var reader io.Reader
+			if tc.body != "" {
+				reader = strings.NewReader(tc.body)
+			}
+			req := httptest.NewRequest("POST", "/tasks/"+taskID+"/promote", reader)
+			req.Header.Set("Authorization", authHeader)
+			w := httptest.NewRecorder()
+			server.mux.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+			}
+
+			events, err := server.store.ListEvents(context.Background(), taskID)
+			if err != nil {
+				t.Fatalf("failed to list events: %v", err)
+			}
+			found := false
+			for _, e := range events {
+				if e.Kind == "transition" {
+					found = true
+					if e.Actor != tc.wantActor {
+						t.Errorf("actor = %q, want %q", e.Actor, tc.wantActor)
+					}
+				}
+			}
+			if !found {
+				t.Error("transition event not found")
+			}
+		})
 	}
 }

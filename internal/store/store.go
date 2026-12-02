@@ -76,6 +76,7 @@ type Store interface {
 	HeartbeatTask(ctx context.Context, taskID, agentID string, leaseTTL time.Duration) (Task, error)
 	UnclaimTask(ctx context.Context, taskID, agentID, reason string) (Task, error)
 	PromoteTask(ctx context.Context, taskID string) (Task, error)
+	PromoteTaskWithActor(ctx context.Context, taskID, actor string) (Task, error)
 	SubmitTask(ctx context.Context, taskID, agentID, result string, verdict *string, links []LinkInput, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, findings ...json.RawMessage) (TaskWithDepsAndLinks, error)
 	SubmitTaskWithDisputes(ctx context.Context, taskID, agentID, result string, verdict *string, links []LinkInput, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, findings json.RawMessage, disputes json.RawMessage) (TaskWithDepsAndLinks, error)
 	SubmitTaskWithManifest(ctx context.Context, taskID, agentID, result string, verdict *string, links []LinkInput, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, findings json.RawMessage, disputes json.RawMessage, manifest json.RawMessage) (TaskWithDepsAndLinks, error)
@@ -852,6 +853,9 @@ type TaskListFilter struct {
 	// OmitBodies makes ListTasks skip reading the spec and result columns:
 	// the returned tasks have an empty Spec and a nil Result.
 	OmitBodies bool
+	// Limit caps the number of rows returned, applied after the final ordering so the
+	// result is the first Limit rows of the unlimited list. Zero means no limit.
+	Limit int
 }
 
 // ProjectListFilter contains filters for listing projects.
@@ -1942,6 +1946,10 @@ func buildListTasksQuery(projectID string, filter TaskListFilter) (string, []int
 	}
 
 	query += ` LIMIT -1 OFFSET 0) t ORDER BY topic_priority DESC, t.created_at, t.id`
+	if filter.Limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, filter.Limit)
+	}
 
 	return query, args
 }
@@ -2201,6 +2209,15 @@ func (s *sqliteStore) HeartbeatTask(ctx context.Context, taskID, agentID string,
 // Returns ErrNotFound if the task doesn't exist.
 // Returns ErrConflict if the task is not in backlog.
 func (s *sqliteStore) PromoteTask(ctx context.Context, taskID string) (Task, error) {
+	return s.PromoteTaskWithActor(ctx, taskID, "")
+}
+
+// PromoteTaskWithActor is like PromoteTask but records actor on the transition event it appends.
+// If actor is empty, the event's actor is "system".
+func (s *sqliteStore) PromoteTaskWithActor(ctx context.Context, taskID, actor string) (Task, error) {
+	if actor == "" {
+		actor = "system"
+	}
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
@@ -2227,7 +2244,7 @@ func (s *sqliteStore) PromoteTask(ctx context.Context, taskID string) (Task, err
 	if rowsAffected == 1 {
 		// Promotion succeeded. Append transition event in the same transaction.
 		note := "backlog->ready"
-		_, err := s.AppendEvent(ctx, tx, taskID, "system", "transition", nil, &note)
+		_, err := s.AppendEvent(ctx, tx, taskID, actor, "transition", nil, &note)
 		if err != nil {
 			return Task{}, fmt.Errorf("failed to append transition event: %w", err)
 		}
@@ -4697,8 +4714,8 @@ func (s *sqliteStore) TransitionTask(ctx context.Context, taskID, to string, not
 	return s.TransitionTaskWithActor(ctx, taskID, to, "", note)
 }
 
-// TransitionTaskWithActor is like TransitionTask but allows specifying the actor for the bypass event.
-// If actor is empty, defaults to "operator" for the checks→review bypass.
+// TransitionTaskWithActor is like TransitionTask but records actor on the transition event.
+// If actor is empty, the event's actor is "system" ("operator" for the checks→review bypass).
 func (s *sqliteStore) TransitionTaskWithActor(ctx context.Context, taskID, to, actor string, note *string) (Task, error) {
 	return s.transitionTask(ctx, taskID, to, note, nil, actor)
 }
@@ -4865,8 +4882,13 @@ func (s *sqliteStore) transitionTask(ctx context.Context, taskID, to string, not
 		return Task{}, ErrConflict
 	}
 
-	// Append transition event (actor="system", verdict=nil)
-	_, err = s.AppendEvent(ctx, tx, taskID, "system", "transition", nil, note)
+	// Append the requested transition's event. Only this event carries the caller's actor;
+	// consequence events appended below keep their own actors.
+	transitionActor := actor
+	if transitionActor == "" {
+		transitionActor = "system"
+	}
+	_, err = s.AppendEvent(ctx, tx, taskID, transitionActor, "transition", nil, note)
 	if err != nil {
 		return Task{}, err
 	}

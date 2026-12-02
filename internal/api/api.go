@@ -718,6 +718,12 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		filter.IncludeSuperseded = true
 	}
 
+	limit, ok := s.parseLimit(w, r)
+	if !ok {
+		return
+	}
+	filter.Limit = limit
+
 	fieldsSummary := r.URL.Query().Get("fields") == "summary"
 	filter.OmitBodies = fieldsSummary
 
@@ -1022,8 +1028,28 @@ func (s *Server) handlePromoteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The body is optional: no body, or no actor, behaves as before.
+	var payload struct {
+		Actor *string `json:"actor"`
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, "READ_ERROR", "Failed to read request body")
+		return
+	}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(body, &payload); err != nil {
+			s.errorResponse(w, http.StatusBadRequest, "JSON_DECODE_ERROR", "Invalid JSON in request body")
+			return
+		}
+	}
+	actor := ""
+	if payload.Actor != nil {
+		actor = *payload.Actor
+	}
+
 	// Promote the task
-	task, err := s.store.PromoteTask(r.Context(), taskID)
+	task, err := s.store.PromoteTaskWithActor(r.Context(), taskID, actor)
 	if errors.Is(err, store.ErrNotFound) {
 		s.errorResponse(w, http.StatusNotFound, "NOT_FOUND", "Task not found")
 		return

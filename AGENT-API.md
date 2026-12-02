@@ -340,7 +340,8 @@ does not itself verify the forge merge; direct no-op completion does not create 
    `in_progress` with an expired lease, is not held, and every dependency (including a `parent` or sibling `child` dependency) is `done`; the
    `claimable`, `dependency_status` and `blocked_by` fields of `continuation.created_children`
    report this. The `GET /projects/{id}/tasks?claimable=true&model=<model>` list shows eligible
-   research children with no manual promotion.
+   research children with no manual promotion. The list also accepts `limit=<1..1000>` to
+   return only the first N tasks of the same ordered list (still a bare array).
 
 Minimal manifest (one child; up to 3 are allowed):
 
@@ -837,6 +838,9 @@ Both priority endpoints:
   circuit breaker may send it to `ready` for rework, to `blocked`, or supersede it with an escalated
   copy. If the task returns to `ready`, the `odonian-checks:` item appears in the PR's feedback list,
   and you must acknowledge it before resubmitting.
+
+`POST /tasks/{id}/promote` takes an optional JSON body `{"actor": "<name>"}`, recorded on the
+promotion's transition event; with no body or no actor the event's actor is `system`.
 
 ## Status / HTTP code reference
 
