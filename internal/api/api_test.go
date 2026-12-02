@@ -11797,6 +11797,106 @@ func TestListTasksSummaryMatchesFullListMinusBodies(t *testing.T) {
 	}
 }
 
+// TestHoldReleaseAndPatchRecordActor checks the optional actor on hold and release (no body, {},
+// {"actor":"x"}) and on PATCH /tasks/{id} dependency and await_checks updates.
+func TestHoldReleaseAndPatchRecordActor(t *testing.T) {
+	e := newContEnv(t)
+	taskID, projectID := e.newParent()
+	var created []store.Task
+	other := []store.TaskInput{{Title: "Other", Spec: "Other work", DocumentID: e.get(taskID).DocumentID, Model: "haiku", Track: "build"}}
+	if err := json.Unmarshal(e.mustCall("POST", "/projects/"+projectID+"/tasks", other, http.StatusCreated), &created); err != nil || len(created) != 1 {
+		t.Fatalf("failed to create the second task: %v", err)
+	}
+
+	events := func(id string) []store.Event {
+		var evs []store.Event
+		if err := json.Unmarshal(e.mustCall("GET", "/tasks/"+id+"/events", nil, http.StatusOK), &evs); err != nil {
+			t.Fatalf("decode events: %v", err)
+		}
+		return evs
+	}
+	lastOf := func(id, kind string) store.Event {
+		var last *store.Event
+		evs := events(id)
+		for i := range evs {
+			if evs[i].Kind == kind {
+				last = &evs[i]
+			}
+		}
+		if last == nil {
+			t.Fatalf("no %s event in %+v", kind, evs)
+		}
+		return *last
+	}
+
+	for _, tc := range []struct {
+		name    string
+		payload interface{}
+		want    string
+	}{
+		{"no body", nil, "system"},
+		{"empty object", map[string]interface{}{}, "system"},
+		{"actor", map[string]interface{}{"actor": "x"}, "x"},
+	} {
+		e.mustCall("POST", "/tasks/"+taskID+"/hold", tc.payload, http.StatusOK)
+		if got := lastOf(taskID, "task_held").Actor; got != tc.want {
+			t.Errorf("hold %s: actor = %q, want %q", tc.name, got, tc.want)
+		}
+		e.mustCall("POST", "/tasks/"+taskID+"/release", tc.payload, http.StatusOK)
+		if got := lastOf(taskID, "task_released").Actor; got != tc.want {
+			t.Errorf("release %s: actor = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	e.mustCall("PATCH", "/tasks/"+taskID, map[string]interface{}{"depends_on": []string{created[0].ID}, "actor": "x"}, http.StatusOK)
+	if got := lastOf(taskID, "task_updated").Actor; got != "x" {
+		t.Errorf("depends_on update: actor = %q, want x", got)
+	}
+	buildID := created[0].ID
+	e.mustCall("PATCH", "/tasks/"+buildID, map[string]interface{}{"await_checks": true}, http.StatusOK)
+	if got := lastOf(buildID, "task_updated").Actor; got != "system" {
+		t.Errorf("await_checks update: actor = %q, want system", got)
+	}
+}
+
+// TestPatchReviewModelsAndDepsRecordsActorForBoth checks one PATCH changing review_models and
+// depends_on records the supplied actor on both the review_models_changed and task_updated events.
+func TestPatchReviewModelsAndDepsRecordsActorForBoth(t *testing.T) {
+	e := newContEnv(t)
+	taskID, projectID := e.newParent()
+	var created []store.Task
+	other := []store.TaskInput{{Title: "Other", Spec: "Other work", DocumentID: e.get(taskID).DocumentID, Model: "haiku", Track: "build"}}
+	if err := json.Unmarshal(e.mustCall("POST", "/projects/"+projectID+"/tasks", other, http.StatusCreated), &created); err != nil || len(created) != 1 {
+		t.Fatalf("failed to create the second task: %v", err)
+	}
+	models := []string{"opus", "sonnet"}
+	if len(e.get(taskID).ReviewModels) == 2 && e.get(taskID).ReviewModels[0] == "opus" {
+		models = []string{"sonnet"}
+	}
+	e.mustCall("PATCH", "/tasks/"+taskID, map[string]interface{}{
+		"review_models": models, "depends_on": []string{created[0].ID}, "actor": "mcp:bob",
+	}, http.StatusOK)
+
+	var evs []store.Event
+	if err := json.Unmarshal(e.mustCall("GET", "/tasks/"+taskID+"/events", nil, http.StatusOK), &evs); err != nil {
+		t.Fatalf("decode events: %v", err)
+	}
+	for _, kind := range []string{"review_models_changed", "task_updated"} {
+		found := false
+		for _, ev := range evs {
+			if ev.Kind == kind {
+				found = true
+				if ev.Actor != "mcp:bob" {
+					t.Errorf("%s actor = %q, want mcp:bob", kind, ev.Actor)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no %s event in %+v", kind, evs)
+		}
+	}
+}
+
 // TestPromoteTaskOptionalActorBody verifies promote works with no body, {}, and an actor.
 func TestPromoteTaskOptionalActorBody(t *testing.T) {
 	cases := []struct {

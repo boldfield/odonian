@@ -105,7 +105,7 @@ func TestContinuationView_PlannedThenCreated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTasks dependents: %v", err)
 	}
-	if _, err := store.HoldTask(ctx, deps[0].ID); err != nil {
+	if _, err := store.HoldTask(ctx, deps[0].ID, ""); err != nil {
 		t.Fatalf("HoldTask: %v", err)
 	}
 

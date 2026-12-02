@@ -1370,9 +1370,9 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		if hasModels {
 			_, err = s.store.UpdateTaskReviewModelsAndDeps(r.Context(), taskID, models, deps, actor, s.maxReviewRounds, s.escalationThresholds, s.researchEscalationThresholds, s.researchRoundBudget, awaitChecks)
 		} else if hasDeps {
-			_, err = s.store.UpdateTaskDependsOn(r.Context(), taskID, deps, awaitChecks)
+			_, err = s.store.UpdateTaskDependsOn(r.Context(), taskID, deps, awaitChecks, actor)
 		} else if awaitChecks != nil {
-			_, err = s.store.UpdateTaskAwaitChecks(r.Context(), taskID, *awaitChecks)
+			_, err = s.store.UpdateTaskAwaitChecks(r.Context(), taskID, *awaitChecks, actor)
 		}
 		if err != nil {
 			var validationErr *store.ValidationError
@@ -1572,14 +1572,42 @@ func (s *Server) handleUnarchiveProject(w http.ResponseWriter, r *http.Request) 
 	s.encodeJSON(w, http.StatusOK, project)
 }
 
-// handleHold handles POST /tasks/{id}/hold to pin a task out of automated flow.
+// decodeOptionalActor reads the optional {"actor": "..."} body of hold and release. An empty
+// body or {} yields "", which the store records as "system". It writes the error response
+// and returns false when the body is not a JSON object with a string actor.
+func (s *Server) decodeOptionalActor(w http.ResponseWriter, r *http.Request) (string, bool) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		s.errorResponse(w, http.StatusBadRequest, "READ_ERROR", "Failed to read request body")
+		return "", false
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return "", true
+	}
+	var payload struct {
+		Actor string `json:"actor"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		s.errorResponse(w, http.StatusBadRequest, "JSON_DECODE_ERROR", "Request body must be a JSON object with an optional string actor")
+		return "", false
+	}
+	return payload.Actor, true
+}
+
+// handleHold handles POST /tasks/{id}/hold to pin a task out of automated flow. The body is
+// optional: {"actor": "..."}.
 func (s *Server) handleHold(w http.ResponseWriter, r *http.Request) {
 	taskID, ok := s.resolveTaskID(w, r)
 	if !ok {
 		return
 	}
 
-	task, err := s.store.HoldTask(r.Context(), taskID)
+	actor, ok := s.decodeOptionalActor(w, r)
+	if !ok {
+		return
+	}
+
+	task, err := s.store.HoldTask(r.Context(), taskID, actor)
 	if errors.Is(err, store.ErrNotFound) {
 		s.errorResponse(w, http.StatusNotFound, "NOT_FOUND", "Task not found")
 		return
@@ -1692,14 +1720,19 @@ func (s *Server) handleCancelLanding(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleRelease handles POST /tasks/{id}/release to restore normal automated flow.
+// handleRelease handles POST /tasks/{id}/release to restore normal automated flow. The body is optional: {"actor": "..."}.
 func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 	taskID, ok := s.resolveTaskID(w, r)
 	if !ok {
 		return
 	}
 
-	task, err := s.store.ReleaseTask(r.Context(), taskID, s.maxReviewRounds, s.escalationThresholds, s.researchEscalationThresholds, s.researchRoundBudget)
+	actor, ok := s.decodeOptionalActor(w, r)
+	if !ok {
+		return
+	}
+
+	task, err := s.store.ReleaseTask(r.Context(), taskID, actor, s.maxReviewRounds, s.escalationThresholds, s.researchEscalationThresholds, s.researchRoundBudget)
 	if errors.Is(err, store.ErrNotFound) {
 		s.errorResponse(w, http.StatusNotFound, "NOT_FOUND", "Task not found")
 		return
