@@ -834,6 +834,9 @@ type TaskListFilter struct {
 	// OmitBodies makes ListTasks skip reading the spec and result columns:
 	// the returned tasks have an empty Spec and a nil Result.
 	OmitBodies bool
+	// Limit caps the number of rows returned, applied after the final ordering so the
+	// result is the first Limit rows of the unlimited list. Zero means no limit.
+	Limit int
 }
 
 // ProjectListFilter contains filters for listing projects.
@@ -1908,6 +1911,10 @@ func buildListTasksQuery(projectID string, filter TaskListFilter) (string, []int
 	}
 
 	query += ` LIMIT -1 OFFSET 0) t ORDER BY topic_priority DESC, t.created_at, t.id`
+	if filter.Limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, filter.Limit)
+	}
 
 	return query, args
 }
