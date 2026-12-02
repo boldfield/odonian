@@ -54,7 +54,7 @@ func TestMCPAndRESTListenersAreIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mcp := httptest.NewServer(mcpauth.NewServer(cfg, s).Handler)
+	mcp := httptest.NewServer(mcpauth.NewServer(cfg, s, nil).Handler)
 	t.Cleanup(mcp.Close)
 
 	// REST routes are not reachable on the MCP listener, and need no token to be refused.
@@ -107,7 +107,7 @@ func TestMCPRefusesStaticToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mcp := httptest.NewServer(mcpauth.NewServer(cfg, s).Handler)
+	mcp := httptest.NewServer(mcpauth.NewServer(cfg, s, nil).Handler)
 	t.Cleanup(mcp.Close)
 
 	// The same bearer the REST side accepts is refused on /mcp.

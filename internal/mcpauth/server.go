@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/boldfield/odonian/internal/mcptools"
 	"github.com/boldfield/odonian/internal/store"
 )
 
@@ -23,7 +24,7 @@ type ServerStore interface {
 }
 
 // NewMux builds the MCP listener's mux, serving the token endpoint and /mcp from s. Later tasks add routes here.
-func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
+func NewMux(cfg *Config, s ServerStore, a *mcptools.Adapter) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -31,7 +32,7 @@ func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
 	})
 	registerMetadata(mux, cfg)
 	RegisterToken(mux, s)
-	mux.Handle("POST /mcp", mcpHandler(cfg, s))
+	mux.Handle("POST /mcp", mcpHandler(cfg, s, a))
 	return mux
 }
 
@@ -57,10 +58,10 @@ func Wrap(cfg *Config, next http.Handler) http.Handler {
 }
 
 // NewServer returns the MCP http.Server for cfg.
-func NewServer(cfg *Config, s ServerStore) *http.Server {
+func NewServer(cfg *Config, s ServerStore, a *mcptools.Adapter) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           Wrap(cfg, NewMux(cfg, s)),
+		Handler:           Wrap(cfg, NewMux(cfg, s, a)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

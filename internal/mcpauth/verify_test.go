@@ -32,7 +32,7 @@ func newVerifyEnv(t *testing.T) *verifyEnv {
 	}
 	t.Cleanup(func() { st.Close() })
 	cfg := testConfig(t)
-	return &verifyEnv{cfg: cfg, st: st, skew: skew, h: Wrap(cfg, NewMux(cfg, st))}
+	return &verifyEnv{cfg: cfg, st: st, skew: skew, h: Wrap(cfg, NewMux(cfg, st, nil))}
 }
 
 func (e *verifyEnv) token(t *testing.T, user int64, resource string) (grantID, tok string) {

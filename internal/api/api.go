@@ -2101,3 +2101,17 @@ func (s *Server) handleFinalizeResearchPermit(w http.ResponseWriter, r *http.Req
 		},
 	})
 }
+
+// MCPHandlers returns the REST handlers the MCP tool adapter may call, keyed by route pattern.
+// Each is wrapped by the latency logger but not by the static-token middleware: the MCP listener
+// has already verified the caller. It is a fixed set; nothing else on the server is reachable.
+func (s *Server) MCPHandlers() map[string]http.HandlerFunc {
+	routes := map[string]http.HandlerFunc{
+		"GET /projects":                s.handleListProjects,
+		"GET /projects/{id}/documents": s.handleListDocuments,
+	}
+	for pattern, h := range routes {
+		routes[pattern] = s.latencyLoggingWrapper(pattern, h)
+	}
+	return routes
+}
