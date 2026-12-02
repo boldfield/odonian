@@ -846,6 +846,9 @@ Both priority endpoints:
 | 404 | unknown task/project id |
 | 409 | not claimable / not your task / model mismatch / illegal transition |
 
+`POST /tasks/{id}/promote` takes an optional JSON body `{"actor": "<name>"}`, recorded on the
+promotion's transition event; with no body or no actor the event's actor is `system`.
+
 ## State machine
 
 ```text

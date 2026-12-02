@@ -873,6 +873,9 @@ curl -X POST -H "Authorization: Bearer token" \
 }
 ```
 
+The request body is optional. A JSON body `{"actor": "<name>"}` records that actor on the
+`backlog->ready` transition event; with no body, `{}`, or no `actor`, the event's actor is `system`.
+
 **Status Codes:**
 - `200 OK`: Task promoted successfully
 - `404 NOT_FOUND`: Task not found
