@@ -138,6 +138,13 @@ func (a *authorizer) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for _, vals := range r.Form {
+		if len(vals) > 1 {
+			fail("invalid_request")
+			return
+		}
+	}
+
 	responseType, rtErr := get("response_type")
 	challenge, chErr := get("code_challenge")
 	method, mErr := get("code_challenge_method")

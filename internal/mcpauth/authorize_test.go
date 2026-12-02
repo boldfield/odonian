@@ -103,6 +103,8 @@ func TestAuthorizeGetRedirectErrors(t *testing.T) {
 		"wrong resource":        {func(q url.Values) { q.Set("resource", cfg.ResourceURL()+"/") }, "invalid_target"},
 		"repeated challenge":    {func(q url.Values) { q.Add("code_challenge", "x") }, "invalid_request"},
 		"repeated resource":     {func(q url.Values) { q.Add("resource", cfg.ResourceURL()) }, "invalid_request"},
+		"repeated scope":        {func(q url.Values) { q.Add("scope", "operator"); q.Add("scope", "other") }, "invalid_request"},
+		"repeated unknown":      {func(q url.Values) { q.Add("extra", "1"); q.Add("extra", "2") }, "invalid_request"},
 	}
 	for name, c := range cases {
 		q := validQuery(cfg)
