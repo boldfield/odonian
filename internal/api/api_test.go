@@ -11893,6 +11893,8 @@ func TestPatchReviewModelsAndDepsRecordsActorForBoth(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("no %s event in %+v", kind, evs)
+	}
+}
 		}
 
 // TestPromoteTaskOptionalActorBody verifies promote works with no body, {}, and an actor.
