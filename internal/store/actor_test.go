@@ -120,3 +120,69 @@ func TestTransitionActorLeavesOtherEventsAlone(t *testing.T) {
 		t.Errorf("new event = %s by %q, want transition by mcp:someone", last.Kind, last.Actor)
 	}
 }
+
+// A transition with server-side consequences: only the requested event carries the actor.
+func TestTransitionActorLeavesConsequenceEventsAlone(t *testing.T) {
+	ctx := context.Background()
+	st, projectID, docID := newBranchTestStore(t)
+	tasks, err := st.CreateTasks(ctx, projectID, []TaskInput{
+		{Title: "Task", Spec: "Spec", DocumentID: docID, Model: "haiku", ReviewModels: []string{"opus"}, AwaitChecks: true},
+	})
+	if err != nil {
+		t.Fatalf("CreateTasks: %v", err)
+	}
+	id := tasks[0].ID
+	if _, err := st.PromoteTask(ctx, id); err != nil {
+		t.Fatalf("promote: %v", err)
+	}
+	if _, err := st.ClaimTask(ctx, id, "worker", "haiku", 5*time.Minute); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	sub, err := st.SubmitTask(ctx, id, "worker", "done", nil, []LinkInput{
+		{Kind: "pr", Value: "https://github.com/o/r/pull/1"},
+	}, 5, nil, nil, testUnlimitedResearchBudget)
+	if err != nil || sub.State != "checks" {
+		t.Fatalf("submit: state=%v err=%v", sub.State, err)
+	}
+	before, _ := st.ListEvents(ctx, id)
+	if _, err := st.TransitionTaskWithActor(ctx, id, "review", "mcp:someone", nil); err != nil {
+		t.Fatalf("transition: %v", err)
+	}
+	after, err := st.ListEvents(ctx, id)
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	var sawTransition, sawSpawn bool
+	for _, e := range after[len(before):] {
+		switch e.Kind {
+		case "spawn_review":
+			sawSpawn = true
+			if e.Actor != "system" {
+				t.Errorf("spawn_review actor = %q, want system", e.Actor)
+			}
+		default:
+			sawTransition = true
+			if e.Actor != "mcp:someone" {
+				t.Errorf("%s actor = %q, want mcp:someone", e.Kind, e.Actor)
+			}
+		}
+	}
+	if !sawTransition || !sawSpawn {
+		t.Errorf("requested=%v spawn_review=%v, want both", sawTransition, sawSpawn)
+	}
+	all, err := st.ListTasks(ctx, projectID, TaskListFilter{})
+	if err != nil {
+		t.Fatalf("list tasks: %v", err)
+	}
+	for _, tk := range all {
+		if tk.ID == id {
+			continue
+		}
+		evs, _ := st.ListEvents(ctx, tk.ID)
+		for _, e := range evs {
+			if e.Actor == "mcp:someone" {
+				t.Errorf("spawned task %s event %s carries the operator actor", tk.ID, e.Kind)
+			}
+		}
+	}
+}
