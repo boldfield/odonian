@@ -128,10 +128,15 @@ func TestMigration0035ChecksState(t *testing.T) {
 	sort.Strings(afterIdx)
 	// Filter out indexes added by migrations after 0035 (from 0036)
 	newIn0036 := map[string]bool{
-		"idx_event_task":          true,
-		"idx_task_link_task":      true,
-		"idx_task_target":         true,
-		"idx_task_dep_depends_on": true,
+		"idx_event_task":              true,
+		"idx_task_link_task":          true,
+		"idx_task_target":             true,
+		"idx_task_dep_depends_on":     true,
+		"idx_mcp_grant_github_user":   true,
+		"idx_mcp_grant_client":        true,
+		"idx_mcp_auth_code_grant":     true,
+		"idx_mcp_access_token_grant":  true,
+		"idx_mcp_refresh_token_grant": true,
 	}
 	var afterIdxFiltered []string
 	for _, idx := range afterIdx {

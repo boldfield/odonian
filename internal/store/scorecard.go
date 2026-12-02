@@ -389,7 +389,7 @@ func (agg *scorecardAggregation) processChain(ctx context.Context, tx *sql.Tx, s
 // holds one, deadlocking the pool under enough concurrent callers, and would read
 // outside the aggregation's snapshot.
 func (agg *scorecardAggregation) collectVerdicts(ctx context.Context, tx *sql.Tx, allTasks map[string]Task, adjudicationTaskIDs map[string]bool, taskID string, taskIdx int, chainRoot string) error {
-	events, err := listEvents(ctx, tx, taskID)
+	events, err := listEvents(ctx, tx, taskID, false, 0)
 	if err != nil {
 		return fmt.Errorf("failed to list events for %s: %w", taskID, err)
 	}
