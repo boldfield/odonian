@@ -33,7 +33,7 @@ func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
 	a.register(mux)
 	newCallback(a, s).register(mux)
 	registerMetadata(mux, cfg)
-	RegisterToken(mux, s)
+	RegisterToken(mux, cfg, s)
 	mux.Handle("POST /mcp", mcpHandler(cfg, s))
 	return mux
 }

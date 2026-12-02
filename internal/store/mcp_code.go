@@ -59,6 +59,7 @@ type MCPRefreshInfo struct {
 	ClientID     string
 	Resource     string
 	GitHubUserID int64
+	GitHubLogin  string
 	Used         bool
 	Revoked      bool
 	GrantExpired bool
@@ -239,10 +240,10 @@ func (s *sqliteStore) readMCPRefresh(ctx context.Context, q mcpQuerier, token st
 	var used, revoked sql.NullString
 	var grantExp string
 	err := q.QueryRowContext(ctx,
-		`SELECT r.grant_id, g.client_id, g.resource, g.github_user_id, r.used_at, g.revoked_at, g.expires_at
+		`SELECT r.grant_id, g.client_id, g.resource, g.github_user_id, g.github_login, r.used_at, g.revoked_at, g.expires_at
 		 FROM mcp_refresh_token r JOIN mcp_grant g ON g.id = r.grant_id WHERE r.token_hash = ?`,
 		HashMCPSecret(token)).
-		Scan(&info.GrantID, &info.ClientID, &info.Resource, &info.GitHubUserID, &used, &revoked, &grantExp)
+		Scan(&info.GrantID, &info.ClientID, &info.Resource, &info.GitHubUserID, &info.GitHubLogin, &used, &revoked, &grantExp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MCPRefreshInfo{}, ErrMCPTokenNotFound
 	}
