@@ -836,6 +836,9 @@ Both priority endpoints:
   copy. If the task returns to `ready`, the `odonian-checks:` item appears in the PR's feedback list,
   and you must acknowledge it before resubmitting.
 
+`POST /tasks/{id}/promote` takes an optional JSON body `{"actor": "<name>"}`, recorded on the
+promotion's transition event; with no body or no actor the event's actor is `system`.
+
 ## Status / HTTP code reference
 
 | Code | Meaning |
