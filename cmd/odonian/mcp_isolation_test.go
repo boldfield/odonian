@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,5 +82,59 @@ func TestMCPAndRESTListenersAreIsolated(t *testing.T) {
 	}
 	if code, _ := get(t, rest.URL+"/healthz", "evil.example"); code != 200 {
 		t.Errorf("REST wrong host = %d, want 200", code)
+	}
+}
+
+func TestMCPRefusesStaticToken(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "st.db"), []string{"haiku"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	const static = "tok"
+	rest := httptest.NewServer(api.New(s, static, 5*time.Minute, 5, nil, nil, 999999, false, 500, nil).Handler())
+	t.Cleanup(rest.Close)
+	cfg, err := mcpauth.LoadConfig(func(k string) string {
+		return map[string]string{
+			mcpauth.EnvAddr:           ":0",
+			mcpauth.EnvPublicURL:      "https://mcp.example.ts.net",
+			mcpauth.EnvGitHubClientID: "cid",
+			mcpauth.EnvGitHubSecret:   "secret",
+			mcpauth.EnvGitHubUserIDs:  "1",
+			mcpauth.EnvClients:        `[{"client_id":"a","redirect_uris":["https://a/cb"]}]`,
+		}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcp := httptest.NewServer(mcpauth.NewServer(cfg, s).Handler)
+	t.Cleanup(mcp.Close)
+
+	// The same bearer the REST side accepts is refused on /mcp.
+	for _, base := range []string{rest.URL} {
+		req, _ := http.NewRequest("GET", base+"/projects", nil)
+		req.Header.Set("Authorization", "Bearer "+static)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("REST rejects the static token: %d", resp.StatusCode)
+		}
+	}
+	req, _ := http.NewRequest("POST", mcp.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	req.Host = cfg.Host()
+	req.Header.Set("Authorization", "Bearer "+static)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	want := `Bearer resource_metadata="` + cfg.Issuer() + `/.well-known/oauth-protected-resource/mcp"`
+	if resp.StatusCode != 401 || resp.Header.Get("WWW-Authenticate") != want {
+		t.Errorf("static token on /mcp = %d %q, want 401 %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"), want)
 	}
 }

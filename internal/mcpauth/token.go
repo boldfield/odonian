@@ -180,7 +180,7 @@ func (h *TokenHandler) refreshToken(w http.ResponseWriter, r *http.Request) {
 	}
 	switch res.Status {
 	case store.MCPRotated:
-		log.Printf("mcp token: refreshed grant=%s github_id=%d client=%s", res.GrantID, info.GitHubUserID, info.ClientID)
+		log.Printf("mcp token: refreshed grant=%s github_id=%d login=%s client=%s", res.GrantID, info.GitHubUserID, info.GitHubLogin, info.ClientID)
 		writeTokenJSON(w, http.StatusOK, map[string]any{
 			"access_token":  res.AccessToken,
 			"token_type":    "Bearer",
@@ -192,9 +192,11 @@ func (h *TokenHandler) refreshToken(w http.ResponseWriter, r *http.Request) {
 		if res.GrantID != "" {
 			if err := h.store.RevokeMCPGrant(ctx, res.GrantID, ReasonRefreshReplay); err != nil {
 				log.Printf("mcp token: revoke grant %s after refresh replay: %v", res.GrantID, err)
+				writeTokenJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "internal error"})
+				return
 			}
 		}
-		log.Printf("mcp token: refresh replay grant=%s github_id=%d client=%s", res.GrantID, info.GitHubUserID, info.ClientID)
+		log.Printf("mcp token: refresh replay grant=%s github_id=%d login=%s client=%s", res.GrantID, info.GitHubUserID, info.GitHubLogin, info.ClientID)
 		writeTokenError(w, "invalid_grant", "refresh token is invalid")
 	default:
 		writeTokenError(w, "invalid_grant", "refresh token is invalid")
