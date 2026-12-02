@@ -47,6 +47,7 @@ var validBranch = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 type Store interface {
 	ResearchPermitStore
 	MCPCredentialStore
+	MCPCodeStore
 	Close() error
 	Conn() *sql.DB
 	Now() time.Time
