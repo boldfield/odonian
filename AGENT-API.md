@@ -274,6 +274,8 @@ An operator can transition a task in `checks` to `blocked`, `failed`, `supersede
 - **`checks_passed`** (from reconciler, actor: `system`): The PR's head commit CI checks passed. Contains head commit SHA and a summary. Signals the transition from `checks` to `review` and review task creation.
 - **`checks_failed`** (from reconciler, actor: `system`): The PR's head commit CI checks failed. Contains head commit SHA and failed check names and URLs. Triggers the circuit breaker as if a review round failed; the task may go to `ready`, `blocked`, or be superseded.
 - **`operator_bypass`** (from operator transition, actor: supplied caller, default `operator`): An operator bypassed the checks gate, moving the task directly from `checks` to `review`. Review tasks are created. The event's `note` field holds the operator's reason (if provided). The actor field identifies the caller who initiated the bypass.
+- **`task_held`** / **`task_released`** (from `POST /tasks/{id}/hold` and `/release`): The optional JSON body `{"actor": "..."}` names who held or released the task; with no body or no `actor` the actor is `system`.
+- **`task_updated`** (from `PATCH /tasks/{id}` changing `depends_on` or `await_checks`): the actor is the request's optional `actor`, default `system`.
 
 ## Agent comment markers
 

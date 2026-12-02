@@ -8131,7 +8131,7 @@ func TestHeldTaskNotClaimable(t *testing.T) {
 	}
 
 	// Hold the task
-	_, err = store.HoldTask(ctx, taskID)
+	_, err = store.HoldTask(ctx, taskID, "")
 	if err != nil {
 		t.Fatalf("failed to hold task: %v", err)
 	}
@@ -8228,7 +8228,7 @@ func TestRejectVerdictOnHeldTaskDoesNotAutoTransition(t *testing.T) {
 	}
 
 	// Hold the parent task
-	_, err = store.HoldTask(ctx, taskID)
+	_, err = store.HoldTask(ctx, taskID, "")
 	if err != nil {
 		t.Fatalf("failed to hold task: %v", err)
 	}
@@ -8299,7 +8299,7 @@ func TestReleaseRestoresFlow(t *testing.T) {
 	}
 
 	// Hold the task
-	_, err = store.HoldTask(ctx, taskID)
+	_, err = store.HoldTask(ctx, taskID, "")
 	if err != nil {
 		t.Fatalf("failed to hold task: %v", err)
 	}
@@ -8316,7 +8316,7 @@ func TestReleaseRestoresFlow(t *testing.T) {
 	}
 
 	// Release the task
-	_, err = store.ReleaseTask(ctx, taskID, 5, nil, nil, testUnlimitedResearchBudget)
+	_, err = store.ReleaseTask(ctx, taskID, "", 5, nil, nil, testUnlimitedResearchBudget)
 	if err != nil {
 		t.Fatalf("failed to release task: %v", err)
 	}
@@ -8491,7 +8491,7 @@ func TestReleaseAggregatesReviewWithApproval(t *testing.T) {
 	}
 
 	// Hold the parent task
-	_, err = store.HoldTask(ctx, taskID2)
+	_, err = store.HoldTask(ctx, taskID2, "")
 	if err != nil {
 		t.Fatalf("failed to hold task 2: %v", err)
 	}
@@ -8517,7 +8517,7 @@ func TestReleaseAggregatesReviewWithApproval(t *testing.T) {
 	}
 
 	// Release the task - should trigger aggregation and move to approved
-	releasedTask2, err := store.ReleaseTask(ctx, taskID2, maxReviewRounds, nil, nil, testUnlimitedResearchBudget)
+	releasedTask2, err := store.ReleaseTask(ctx, taskID2, "", maxReviewRounds, nil, nil, testUnlimitedResearchBudget)
 	if err != nil {
 		t.Fatalf("failed to release task 2: %v", err)
 	}
@@ -8591,7 +8591,7 @@ func TestReleaseAggregatesReviewWithRejection(t *testing.T) {
 	}
 
 	// Hold the parent task
-	_, err = store.HoldTask(ctx, taskID)
+	_, err = store.HoldTask(ctx, taskID, "")
 	if err != nil {
 		t.Fatalf("failed to hold task: %v", err)
 	}
@@ -8618,7 +8618,7 @@ func TestReleaseAggregatesReviewWithRejection(t *testing.T) {
 	}
 
 	// Release the task - should trigger aggregation and move to ready
-	releasedTask, err := store.ReleaseTask(ctx, taskID, maxReviewRounds, nil, nil, testUnlimitedResearchBudget)
+	releasedTask, err := store.ReleaseTask(ctx, taskID, "", maxReviewRounds, nil, nil, testUnlimitedResearchBudget)
 	if err != nil {
 		t.Fatalf("failed to release task: %v", err)
 	}
@@ -8673,13 +8673,13 @@ func TestReleaseNonReviewTaskUnchanged(t *testing.T) {
 	}
 
 	// Hold the task in ready state
-	_, err = store.HoldTask(ctx, taskID)
+	_, err = store.HoldTask(ctx, taskID, "")
 	if err != nil {
 		t.Fatalf("failed to hold task: %v", err)
 	}
 
 	// Release the task
-	releasedTask, err := store.ReleaseTask(ctx, taskID, 5, nil, nil, testUnlimitedResearchBudget)
+	releasedTask, err := store.ReleaseTask(ctx, taskID, "", 5, nil, nil, testUnlimitedResearchBudget)
 	if err != nil {
 		t.Fatalf("failed to release task: %v", err)
 	}
@@ -8729,7 +8729,7 @@ func TestHoldFromDifferentStates(t *testing.T) {
 		t.Fatalf("failed to promote task: %v", err)
 	}
 
-	heldTask1, err := store.HoldTask(ctx, task1ID)
+	heldTask1, err := store.HoldTask(ctx, task1ID, "")
 	if err != nil {
 		t.Fatalf("failed to hold ready task: %v", err)
 	}
@@ -8763,7 +8763,7 @@ func TestHoldFromDifferentStates(t *testing.T) {
 		t.Fatalf("failed to claim task: %v", err)
 	}
 
-	heldTask2, err := store.HoldTask(ctx, task2ID)
+	heldTask2, err := store.HoldTask(ctx, task2ID, "")
 	if err != nil {
 		t.Fatalf("failed to hold in_progress task: %v", err)
 	}
@@ -8801,7 +8801,7 @@ func TestHoldFromDifferentStates(t *testing.T) {
 		t.Fatalf("failed to submit task: %v", err)
 	}
 
-	heldTask3, err := store.HoldTask(ctx, task3ID)
+	heldTask3, err := store.HoldTask(ctx, task3ID, "")
 	if err != nil {
 		t.Fatalf("failed to hold review task: %v", err)
 	}
@@ -9487,7 +9487,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	taskD := tasks[3]
 
 	// Test 1: Successfully update task B to depend on C
-	updatedTask, err := store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskC.ID}, nil)
+	updatedTask, err := store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskC.ID}, nil, "")
 	if err != nil {
 		t.Errorf("UpdateTaskDependsOn should succeed for valid deps, got error: %v", err)
 	}
@@ -9505,7 +9505,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	}
 
 	// Test 2: Reject self-dependency
-	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskA.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskA.ID}, nil, "")
 	if err == nil {
 		t.Error("UpdateTaskDependsOn should reject self-dependency")
 	}
@@ -9516,12 +9516,12 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 
 	// Test 3: Reject cycle creation
 	// First set A -> B
-	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskB.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskB.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set A depends on B: %v", err)
 	}
 	// Now try to make B -> A (would create cycle since A -> B -> A)
-	_, err = store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskA.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskA.ID}, nil, "")
 	if err == nil {
 		t.Error("UpdateTaskDependsOn should reject cycle creation")
 	}
@@ -9531,7 +9531,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	}
 
 	// Test 4: Update to multiple dependencies
-	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{taskA.ID, taskB.ID, taskC.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{taskA.ID, taskB.ID, taskC.ID}, nil, "")
 	if err != nil {
 		t.Errorf("UpdateTaskDependsOn should succeed for multiple valid deps, got error: %v", err)
 	}
@@ -9545,7 +9545,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	}
 
 	// Test 5: Clear dependencies (update with empty list)
-	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{}, nil, "")
 	if err != nil {
 		t.Errorf("UpdateTaskDependsOn should succeed for empty deps, got error: %v", err)
 	}
@@ -9592,13 +9592,13 @@ func TestSupersededTask(t *testing.T) {
 	dependent := tasks[2]
 
 	// Set oldTask -> upstreamDep
-	_, err = store.UpdateTaskDependsOn(ctx, oldTask.ID, []string{upstreamDep.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, oldTask.ID, []string{upstreamDep.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set oldTask dependency: %v", err)
 	}
 
 	// Set dependent -> oldTask
-	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dependent: %v", err)
 	}
@@ -9795,7 +9795,7 @@ func TestSupersededTaskTerminalState(t *testing.T) {
 			dependent := tasks[1]
 
 			// Set dependent to depend on task
-			_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil)
+			_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil, "")
 			if err != nil {
 				t.Fatalf("failed to set dependency: %v", err)
 			}
@@ -9864,7 +9864,7 @@ func TestSupersededTaskNonTerminal(t *testing.T) {
 	dependent := tasks[1]
 
 	// Set dependent to depend on task
-	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dependency: %v", err)
 	}
@@ -10069,7 +10069,7 @@ func TestSupersedeDependentClaimability(t *testing.T) {
 	dependent := tasks[1]
 
 	// Set dependent -> oldTask
-	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dependency: %v", err)
 	}
@@ -10258,12 +10258,12 @@ func TestSupersededLineageTracingWithMultipleDependents(t *testing.T) {
 	dep2 := tasks[2]
 
 	// Set up dependencies
-	_, err = store.UpdateTaskDependsOn(ctx, dep1.ID, []string{oldTask.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, dep1.ID, []string{oldTask.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dep1 dependency: %v", err)
 	}
 
-	_, err = store.UpdateTaskDependsOn(ctx, dep2.ID, []string{oldTask.ID}, nil)
+	_, err = store.UpdateTaskDependsOn(ctx, dep2.ID, []string{oldTask.ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dep2 dependency: %v", err)
 	}
@@ -10520,7 +10520,7 @@ func TestEscalateRoundTrip(t *testing.T) {
 	readyTaskID := tasks2[0].ID
 
 	// Test HoldTask preserves escalate
-	heldTask, err := store.HoldTask(ctx, readyTaskID)
+	heldTask, err := store.HoldTask(ctx, readyTaskID, "")
 	if err != nil {
 		t.Fatalf("failed to hold task: %v", err)
 	}
@@ -10529,7 +10529,7 @@ func TestEscalateRoundTrip(t *testing.T) {
 	}
 
 	// Test ReleaseTask preserves escalate
-	releasedTask, err := store.ReleaseTask(ctx, readyTaskID, 5, nil, nil, testUnlimitedResearchBudget)
+	releasedTask, err := store.ReleaseTask(ctx, readyTaskID, "", 5, nil, nil, testUnlimitedResearchBudget)
 	if err != nil {
 		t.Fatalf("failed to release task: %v", err)
 	}
@@ -10557,7 +10557,7 @@ func TestEscalateRoundTrip(t *testing.T) {
 	task4ID := tasks4[0].ID
 
 	// Test UpdateTaskDependsOn preserves escalate
-	updatedTask, err := store.UpdateTaskDependsOn(ctx, task3ID, []string{task4ID}, nil)
+	updatedTask, err := store.UpdateTaskDependsOn(ctx, task3ID, []string{task4ID}, nil, "")
 	if err != nil {
 		t.Fatalf("failed to update task dependencies: %v", err)
 	}

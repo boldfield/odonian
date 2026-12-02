@@ -66,7 +66,7 @@ type Store interface {
 	GetTask(ctx context.Context, id string) (TaskWithDepsAndLinks, error)
 	ListTasks(ctx context.Context, projectID string, filter TaskListFilter) ([]Task, error)
 	ListDependents(ctx context.Context, taskID string) ([]string, error)
-	UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks *bool) (Task, error)
+	UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks *bool, actor string) (Task, error)
 	UpdateTaskReviewModels(ctx context.Context, taskID string, models []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error)
 	UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID string, models []string, deps []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, awaitChecks *bool) (Task, error)
 	ClaimTask(ctx context.Context, taskID, agentID, model string, leaseTTL time.Duration) (Task, error)
@@ -87,17 +87,17 @@ type Store interface {
 	ConvergeExternallyMergedTask(ctx context.Context, taskID, prURL string) (Task, error)
 	SupersedeTask(ctx context.Context, taskID string, modelOverride *string, reviewModelsOverride []string) (Task, error)
 	UpdateTaskEscalate(ctx context.Context, taskID string, escalate bool) (Task, error)
-	UpdateTaskAwaitChecks(ctx context.Context, taskID string, awaitChecks bool) (Task, error)
+	UpdateTaskAwaitChecks(ctx context.Context, taskID string, awaitChecks bool, actor string) (Task, error)
 	PassChecks(ctx context.Context, taskID, headSHA, summary string) (Task, error)
 	FailChecks(ctx context.Context, taskID, headSHA, summary string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int) (Task, error)
 	TimeoutChecks(ctx context.Context, taskID, note string) (Task, error)
 	SetTaskPriority(ctx context.Context, req SetPriorityRequest) (PriorityChange, error)
 	MoveTaskToFront(ctx context.Context, req FrontPriorityRequest) (PriorityChange, error)
-	HoldTask(ctx context.Context, taskID string) (Task, error)
+	HoldTask(ctx context.Context, taskID string, actor string) (Task, error)
 	BeginLanding(ctx context.Context, taskID string, reviewRound int, commit, attempt string) error
 	CancelLanding(ctx context.Context, taskID, attempt string) error
 	CompleteLanding(ctx context.Context, taskID, attempt string, note *string) (Task, error)
-	ReleaseTask(ctx context.Context, taskID string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error)
+	ReleaseTask(ctx context.Context, taskID string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error)
 	ArchiveTask(ctx context.Context, taskID string) (Task, error)
 	UnarchiveTask(ctx context.Context, taskID string) (Task, error)
 	ArchiveProject(ctx context.Context, projectID string) (Project, error)
@@ -5612,7 +5612,7 @@ func (s *sqliteStore) UpdateTaskEscalate(ctx context.Context, taskID string, esc
 // validation error if the task is on the research track. It never moves the task
 // to another state, even if it is in the checks state. Setting the flag to its
 // current value is a no-op: the task is returned unchanged.
-func (s *sqliteStore) UpdateTaskAwaitChecks(ctx context.Context, taskID string, awaitChecks bool) (Task, error) {
+func (s *sqliteStore) UpdateTaskAwaitChecks(ctx context.Context, taskID string, awaitChecks bool, actor string) (Task, error) {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
@@ -5653,6 +5653,9 @@ func (s *sqliteStore) UpdateTaskAwaitChecks(ctx context.Context, taskID string, 
 	now := nowTimestamp()
 	if _, err := tx.ExecContext(ctx, `UPDATE task SET await_checks = ?, updated_at = ? WHERE id = ?`, awaitChecks, now, taskID); err != nil {
 		return Task{}, fmt.Errorf("failed to update task await_checks flag: %w", err)
+	}
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, nil, nil, &t.AwaitChecks, &awaitChecks); err != nil {
+		return Task{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -6487,7 +6490,7 @@ func (s *sqliteStore) CancelLanding(ctx context.Context, taskID, attempt string)
 // Hold works from any state (it is an orthogonal lock, not a state transition).
 // Returns the updated Task on success.
 // Returns ErrNotFound if the task doesn't exist.
-func (s *sqliteStore) HoldTask(ctx context.Context, taskID string) (Task, error) {
+func (s *sqliteStore) HoldTask(ctx context.Context, taskID string, actor string) (Task, error) {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
@@ -6512,6 +6515,13 @@ func (s *sqliteStore) HoldTask(ctx context.Context, taskID string) (Task, error)
 
 	if rowsAffected != 1 {
 		return Task{}, ErrNotFound
+	}
+	if actor == "" {
+		actor = "system"
+	}
+	holdNote := "task held by " + actor
+	if _, err := s.AppendEvent(ctx, tx, taskID, actor, "task_held", nil, &holdNote); err != nil {
+		return Task{}, fmt.Errorf("failed to append task_held event: %w", err)
 	}
 
 	var t Task
@@ -6543,7 +6553,7 @@ func (s *sqliteStore) HoldTask(ctx context.Context, taskID string) (Task, error)
 // If the task is in review and all review tasks targeting it are done, aggregates the review round.
 // Returns the updated Task on success.
 // Returns ErrNotFound if the task doesn't exist.
-func (s *sqliteStore) ReleaseTask(ctx context.Context, taskID string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error) {
+func (s *sqliteStore) ReleaseTask(ctx context.Context, taskID string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error) {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
@@ -6568,6 +6578,13 @@ func (s *sqliteStore) ReleaseTask(ctx context.Context, taskID string, maxReviewR
 
 	if rowsAffected != 1 {
 		return Task{}, ErrNotFound
+	}
+	if actor == "" {
+		actor = "system"
+	}
+	releaseNote := "task released by " + actor
+	if _, err := s.AppendEvent(ctx, tx, taskID, actor, "task_released", nil, &releaseNote); err != nil {
+		return Task{}, fmt.Errorf("failed to append task_released event: %w", err)
 	}
 
 	var t Task
@@ -6633,6 +6650,55 @@ func (s *sqliteStore) ReleaseTask(ctx context.Context, taskID string, maxReviewR
 	return t, nil
 }
 
+// taskDepIDs returns a task's current depends_on ids, sorted.
+func (s *sqliteStore) taskDepIDs(ctx context.Context, tx *sql.Tx, taskID string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT depends_on_id FROM task_dep WHERE task_id = ? ORDER BY depends_on_id`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query task dependencies: %w", err)
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan dependency: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// appendTaskUpdatedEvent records a "task_updated" event with the actor (default "system")
+// describing a depends_on change (newDeps nil means depends_on was not part of the update)
+// and/or an await_checks change (nil pointers mean it did not change). It appends nothing
+// when neither field changed.
+func (s *sqliteStore) appendTaskUpdatedEvent(ctx context.Context, tx *sql.Tx, taskID, actor string, oldDeps, newDeps []string, oldAC, newAC *bool) error {
+	if actor == "" {
+		actor = "system"
+	}
+	var parts []string
+	if newDeps != nil {
+		a := append([]string{}, oldDeps...)
+		b := append([]string{}, newDeps...)
+		sort.Strings(a)
+		sort.Strings(b)
+		if strings.Join(a, ",") != strings.Join(b, ",") {
+			parts = append(parts, fmt.Sprintf("depends_on [%s] -> [%s]", strings.Join(a, ", "), strings.Join(b, ", ")))
+		}
+	}
+	if newAC != nil && oldAC != nil && *newAC != *oldAC {
+		parts = append(parts, fmt.Sprintf("await_checks %t -> %t", *oldAC, *newAC))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	note := fmt.Sprintf("task updated by %s: %s", actor, strings.Join(parts, "; "))
+	if _, err := s.AppendEvent(ctx, tx, taskID, actor, "task_updated", nil, &note); err != nil {
+		return fmt.Errorf("failed to append task_updated event: %w", err)
+	}
+	return nil
+}
+
 // applyDependsOn validates and writes a task's depends_on edges inside tx, so a caller can
 // combine it with other writes and roll the lot back together.
 func (s *sqliteStore) applyDependsOn(ctx context.Context, tx *sql.Tx, taskID string, depIDs []string) error {
@@ -6672,7 +6738,7 @@ func (s *sqliteStore) applyDependsOn(ctx context.Context, tx *sql.Tx, taskID str
 // UpdateTaskDependsOn updates the depends_on edges for a task.
 // Returns ValidationError if self-dependency is detected.
 // Returns ConflictError if a cycle would be created.
-func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks *bool) (Task, error) {
+func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks *bool, actor string) (Task, error) {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
@@ -6693,15 +6759,24 @@ func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, de
 		return Task{}, invalid("AWAIT_CHECKS_RESEARCH", "await_checks is not allowed on a research-track task")
 	}
 
+	oldDeps, err := s.taskDepIDs(ctx, tx, taskID)
+	if err != nil {
+		return Task{}, err
+	}
 	if err := s.applyDependsOn(ctx, tx, taskID, depIDs); err != nil {
 		return Task{}, err
 	}
 
+	var oldAC, newAC *bool
 	if awaitChecks != nil && *awaitChecks != currentAwaitChecks {
 		now := nowTimestamp()
 		if _, err := tx.ExecContext(ctx, `UPDATE task SET await_checks = ?, updated_at = ? WHERE id = ?`, *awaitChecks, now, taskID); err != nil {
 			return Task{}, fmt.Errorf("failed to update await_checks: %w", err)
 		}
+		oldAC, newAC = &currentAwaitChecks, awaitChecks
+	}
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, oldDeps, depIDs, oldAC, newAC); err != nil {
+		return Task{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -6813,7 +6888,12 @@ func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID 
 		}
 	}
 
+	var oldDeps []string
 	if deps != nil {
+		var err error
+		if oldDeps, err = s.taskDepIDs(ctx, tx, taskID); err != nil {
+			return Task{}, err
+		}
 		if err := s.applyDependsOn(ctx, tx, taskID, deps); err != nil {
 			return Task{}, err
 		}
@@ -6837,6 +6917,11 @@ func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID 
 		updateArgs = append(updateArgs, *awaitChecks)
 	}
 
+	var oldAC, newAC *bool
+	if awaitChecks != nil && *awaitChecks != currentAwaitChecks {
+		oldAC, newAC = &currentAwaitChecks, awaitChecks
+	}
+
 	updateFields = append(updateFields, "updated_at = ?")
 	updateArgs = append(updateArgs, now)
 	updateArgs = append(updateArgs, taskID)
@@ -6850,6 +6935,9 @@ func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID 
 	note := fmt.Sprintf("review_models changed by %s: %s -> %s", actor, oldJSON, data)
 	if _, err := s.AppendEvent(ctx, tx, taskID, actor, "review_models_changed", nil, &note); err != nil {
 		return Task{}, fmt.Errorf("failed to append review_models_changed event: %w", err)
+	}
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, oldDeps, deps, oldAC, newAC); err != nil {
+		return Task{}, err
 	}
 
 	if state == "review" {

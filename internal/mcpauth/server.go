@@ -22,6 +22,7 @@ func NewMux(cfg *Config) *http.ServeMux {
 		_, _ = w.Write([]byte("ok"))
 	})
 	newAuthorizer(cfg).register(mux)
+	registerMetadata(mux, cfg)
 	return mux
 }
 
