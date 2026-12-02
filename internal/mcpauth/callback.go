@@ -63,6 +63,12 @@ func (c *callback) handle(w http.ResponseWriter, r *http.Request) {
 		bad()
 		return
 	}
+	for _, vs := range r.Form {
+		if len(vs) > 1 {
+			bad()
+			return
+		}
+	}
 	state := r.Form["state"]
 	sid, ok := SessionIDFromRequest(r)
 	if len(state) != 1 || !ok {

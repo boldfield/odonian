@@ -27,8 +27,9 @@ type cbEnv struct {
 	gh      *httptest.Server
 	tokBody string // JSON body of the fake token endpoint
 	tokCode int
-	user    string // JSON body of the fake /user endpoint
-	delay   time.Duration
+	user    string        // JSON body of the fake /user endpoint
+	delay   time.Duration // applied to /user only
+	tokHits int
 	tokForm url.Values
 }
 
@@ -44,9 +45,9 @@ func newCBEnv(t *testing.T) *cbEnv {
 		tokBody: `{"access_token":"` + fakeGHToken + `","token_type":"bearer","scope":""}`,
 		user:    `{"id":123,"login":"me"}`}
 	e.gh = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(e.delay)
 		switch r.URL.Path {
 		case "/token":
+			e.tokHits++
 			_ = r.ParseForm()
 			e.tokForm = r.PostForm
 			if r.Header.Get("Accept") != "application/json" {
@@ -55,6 +56,7 @@ func newCBEnv(t *testing.T) *cbEnv {
 			w.WriteHeader(e.tokCode)
 			_, _ = w.Write([]byte(e.tokBody))
 		case "/user":
+			time.Sleep(e.delay)
 			if r.Header.Get("Authorization") != "Bearer "+fakeGHToken {
 				w.WriteHeader(401)
 				return
@@ -104,8 +106,9 @@ func (e *cbEnv) call(sid string, q url.Values) *httptest.ResponseRecorder {
 func TestCallbackSuccess(t *testing.T) {
 	e := newCBEnv(t)
 	var buf bytes.Buffer
+	orig := log.Writer()
 	log.SetOutput(&buf)
-	defer log.SetOutput(log.Writer())
+	defer log.SetOutput(orig)
 	sid, state := e.start(true)
 	rec := e.call(sid, url.Values{"state": {state}, "code": {"ghcode"}})
 	if rec.Code != 303 {
@@ -170,6 +173,25 @@ func TestCallbackRefusals(t *testing.T) {
 		if rec.Code != c.want || rec.Header().Get("Location") != "" {
 			t.Errorf("%s: code %d location %q", c.name, rec.Code, rec.Header().Get("Location"))
 		}
+		if c.name == "api timeout" && e.tokHits != 1 {
+			t.Errorf("api timeout: token exchange hits %d, want 1", e.tokHits)
+		}
+	}
+}
+
+func TestCallbackRepeatedParams(t *testing.T) {
+	e := newCBEnv(t)
+	sid, state := e.start(true)
+	for _, q := range []url.Values{
+		{"state": {state}, "error": {"x", "y"}},
+		{"state": {state}, "code": {"ghcode"}, "foo": {"1", "2"}},
+	} {
+		if rec := e.call(sid, q); rec.Code != 400 || rec.Header().Get("Location") != "" {
+			t.Errorf("%v: code %d", q, rec.Code)
+		}
+	}
+	if rec := e.call(sid, url.Values{"state": {state}, "code": {"ghcode"}}); rec.Code != 303 {
+		t.Errorf("rightful request after refusals: %d", rec.Code)
 	}
 }
 
