@@ -1310,9 +1310,6 @@ func TestListTasksLimit(t *testing.T) {
 	}
 
 	for _, bad := range []string{"0", "-1", "abc", "1001", ""} {
-		if bad == "" {
-			continue
-		}
 		if w := get("?limit=" + bad); w.Code != http.StatusBadRequest {
 			t.Errorf("limit=%s: want 400, got %d", bad, w.Code)
 		}

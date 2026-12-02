@@ -680,9 +680,6 @@ func (s *Server) handleGetTaskEvents(w http.ResponseWriter, r *http.Request) {
 	s.encodeJSON(w, http.StatusOK, events)
 }
 
-// maxListTasksLimit is the largest accepted `limit` on the task list endpoint.
-const maxListTasksLimit = 1000
-
 // handleListTasks handles GET /projects/{id}/tasks with optional filters.
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
@@ -721,14 +718,11 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		filter.IncludeSuperseded = true
 	}
 
-	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
-		limit, err := strconv.Atoi(rawLimit)
-		if err != nil || limit < 1 || limit > maxListTasksLimit {
-			s.errorResponse(w, http.StatusBadRequest, "INVALID_LIMIT", "limit must be an integer from 1 to 1000")
-			return
-		}
-		filter.Limit = limit
+	limit, ok := s.parseLimit(w, r)
+	if !ok {
+		return
 	}
+	filter.Limit = limit
 
 	fieldsSummary := r.URL.Query().Get("fields") == "summary"
 	filter.OmitBodies = fieldsSummary
