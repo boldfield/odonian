@@ -1460,6 +1460,9 @@ holds the id of that review task. It is `null` on events from other sources, suc
 - `transition`: Manual state change via `/tasks/{id}/transition`. `actor` is `operator` by default.
 - `claim_released`: Agent unclaimed the task via `/tasks/{id}/unclaim`. `actor` is the agent.
 - `review_models_changed`: Reviewer list changed via `PATCH /tasks/{id}`. `actor` names the caller; `note` contains the old and new lists.
+- `task_updated`: `depends_on` or `await_checks` changed via `PATCH /tasks/{id}`. `actor` is the `actor` the request sent, or `system`; `note` contains the old and new values. Nothing is recorded when the values did not change.
+- `task_held`: The task was held via `/tasks/{id}/hold`. `actor` is the `actor` the request sent, or `system`.
+- `task_released`: The task was released via `/tasks/{id}/release`. `actor` is the `actor` the request sent, or `system`.
 
 Returns `[]` when there are no retained events, including for an unknown full-length task UUID.
 An unmatched or too-short prefix returns `404 NOT_FOUND`; an ambiguous prefix returns
@@ -1490,7 +1493,8 @@ silently reset to the default. It is accepted on tasks that carry reviewers in `
 `in_progress`, `blocked` and `review`; a `review` or `merge` task returns `400 FIELD_NOT_UPDATABLE`, and an
 `approved` task (landing may be under way) or a terminal task returns `409`. Nothing changes when it is
 refused. The CLI wrapper is `odonian update <id> --review-models a,b`. A `review_models_changed` event
-records the old list, the new list and the actor.
+records the old list, the new list and the actor. `PATCH` also accepts an optional `actor` string for
+`depends_on` and `await_checks` changes, recorded on a `task_updated` event (default `system`).
 
 When the task is in `review`, the open round is reshaped so it can finish. A review child of this round
 with no recorded verdict whose model left the list is retired (state `abandoned`, with a note naming the
@@ -1589,7 +1593,7 @@ owner token. Supersession does not stop a running agent process.
 
 #### `POST /tasks/{id}/hold`
 
-Set `held=true` without changing the task state or lease. No request body is required.
+Set `held=true` without changing the task state or lease. The request body is optional; when present it is a JSON object with an optional `actor` string, recorded on the `task_held` event (default `system`). No body and `{}` both work.
 
 ```bash
 curl -X POST -H "Authorization: Bearer token" \
@@ -1609,7 +1613,7 @@ or `500 HOLD_ERROR` on failure.
 #### `POST /tasks/{id}/release`
 
 Clear `held` and, for a parent in `review` whose current round is complete, apply the review
-verdicts in the same transaction. No request body is required.
+verdicts in the same transaction. The request body is optional; when present it is a JSON object with an optional `actor` string, recorded on the `task_released` event (default `system`). No body and `{}` both work.
 
 ```bash
 curl -X POST -H "Authorization: Bearer token" \

@@ -428,7 +428,7 @@ func TestClaimResearchFailedClaimDoesNotDebit(t *testing.T) {
 	dep := f.task("build", "haiku")
 	blocked := f.task("research", "opus", dep)
 	held := f.research()
-	if _, err := f.s.HoldTask(f.ctx, held); err != nil {
+	if _, err := f.s.HoldTask(f.ctx, held, ""); err != nil {
 		t.Fatal(err)
 	}
 	mismatch := f.task("research", "sonnet")
