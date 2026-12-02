@@ -51,12 +51,14 @@ type Store interface {
 	Now() time.Time
 	AppendEvent(ctx context.Context, tx *sql.Tx, taskID, actor, kind string, verdict, note *string, findings ...json.RawMessage) (Event, error)
 	ListEvents(ctx context.Context, taskID string) ([]Event, error)
+	ListEventsLimit(ctx context.Context, taskID string, newestFirst bool, limit int) ([]Event, error)
 	PruneEvents(ctx context.Context, terminalRetentionDays int) (int64, error)
 	CreateProject(ctx context.Context, name, repo string) (Project, error)
 	GetProject(ctx context.Context, id string) (Project, error)
 	ListProjects(ctx context.Context, filter ProjectListFilter) ([]Project, error)
 	CreateDocument(ctx context.Context, projectID, kind, title, ref string, commit *string) (Document, error)
 	ListDocuments(ctx context.Context, projectID string, kind *string) ([]Document, error)
+	ListDocumentsLimit(ctx context.Context, projectID string, kind *string, limit int) ([]Document, error)
 	CreateTasks(ctx context.Context, projectID string, tasks []TaskInput) ([]Task, error)
 	ResolveTaskID(ctx context.Context, id string) (string, error)
 	GetTask(ctx context.Context, id string) (TaskWithDepsAndLinks, error)
@@ -555,7 +557,14 @@ func (s *sqliteStore) setTaskDepends(ctx context.Context, tx *sql.Tx, taskID str
 
 // ListEvents retrieves all events for a given task, ordered by created_at and id.
 func (s *sqliteStore) ListEvents(ctx context.Context, taskID string) ([]Event, error) {
-	return listEvents(ctx, s.readConn, taskID)
+	return listEvents(ctx, s.readConn, taskID, false, 0)
+}
+
+// ListEventsLimit is ListEvents with a row cap applied in SQL. With newestFirst the order
+// is the exact reverse of ListEvents' (created_at, id both descending), so events sharing
+// a created_at stay in a stable order. A limit of zero or less returns every event.
+func (s *sqliteStore) ListEventsLimit(ctx context.Context, taskID string, newestFirst bool, limit int) ([]Event, error) {
+	return listEvents(ctx, s.readConn, taskID, newestFirst, limit)
 }
 
 // eventQuerier is the subset of *sql.DB and *sql.Tx that listEvents needs.
@@ -566,13 +575,21 @@ type eventQuerier interface {
 // listEvents is ListEvents against an explicit querier, so a caller already holding a
 // read transaction can list events inside it instead of taking a second pooled
 // connection from readConn.
-func listEvents(ctx context.Context, q eventQuerier, taskID string) ([]Event, error) {
-	rows, err := q.QueryContext(ctx, `
+func listEvents(ctx context.Context, q eventQuerier, taskID string, newestFirst bool, limit int) ([]Event, error) {
+	query := `
 		SELECT id, task_id, actor, kind, verdict, note, findings, source_task_id, disputes, created_at
 		FROM event
 		WHERE task_id = ?
-		ORDER BY created_at, id
-	`, taskID)
+		ORDER BY created_at, id`
+	if newestFirst {
+		query = strings.Replace(query, "ORDER BY created_at, id", "ORDER BY created_at DESC, id DESC", 1)
+	}
+	args := []any{taskID}
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query events: %w", err)
 	}
@@ -846,6 +863,8 @@ type ProjectListFilter struct {
 	Claimable         bool
 	IncludeArchived   bool
 	IncludeSuperseded bool
+	// Limit caps the rows returned, applied in SQL. Zero means no limit.
+	Limit int
 }
 
 // Event represents an audit/event log entry.
@@ -1320,6 +1339,10 @@ func (s *sqliteStore) ListProjects(ctx context.Context, filter ProjectListFilter
 	}
 
 	query += ` ORDER BY created_at`
+	if filter.Limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, filter.Limit)
+	}
 
 	rows, err := s.readConn.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -1408,6 +1431,12 @@ func (s *sqliteStore) CreateDocument(ctx context.Context, projectID, kind, title
 // ListDocuments retrieves all documents for a project, optionally filtered by kind.
 // Returns an empty slice (not nil) if no documents exist.
 func (s *sqliteStore) ListDocuments(ctx context.Context, projectID string, kind *string) ([]Document, error) {
+	return s.ListDocumentsLimit(ctx, projectID, kind, 0)
+}
+
+// ListDocumentsLimit is ListDocuments with a row cap applied in SQL; a limit of zero or
+// less returns every document.
+func (s *sqliteStore) ListDocumentsLimit(ctx context.Context, projectID string, kind *string, limit int) ([]Document, error) {
 	query := `
 		SELECT id, project_id, kind, title, ref, "commit", created_at, updated_at
 		FROM document
@@ -1421,6 +1450,10 @@ func (s *sqliteStore) ListDocuments(ctx context.Context, projectID string, kind 
 	}
 
 	query += ` ORDER BY created_at, id`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
 
 	rows, err := s.readConn.QueryContext(ctx, query, args...)
 	if err != nil {
