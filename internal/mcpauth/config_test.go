@@ -44,24 +44,54 @@ func TestLoadConfigComplete(t *testing.T) {
 }
 
 func TestLoadConfigPartial(t *testing.T) {
-	cfg, err := LoadConfig(envFrom(map[string]string{EnvAddr: ":8081"}))
-	if cfg != nil || err == nil {
-		t.Fatal("want error")
+	required := []string{EnvAddr, EnvPublicURL, EnvGitHubClientID, EnvGitHubSecret, EnvGitHubUserIDs, EnvClients}
+	type row struct {
+		name string
+		set  []string
 	}
-	for _, name := range []string{EnvPublicURL, EnvGitHubClientID, EnvGitHubSecret, EnvGitHubUserIDs, EnvClients} {
-		if !strings.Contains(err.Error(), name) {
-			t.Errorf("error %q does not name %s", err, name)
+	var rows []row
+	for _, v := range required {
+		var rest []string
+		for _, o := range required {
+			if o != v {
+				rest = append(rest, o)
+			}
 		}
+		rows = append(rows, row{"only " + v, []string{v}}, row{"all but " + v, rest})
 	}
-	if strings.Contains(err.Error(), EnvAddr) {
-		t.Errorf("error names the set variable: %v", err)
+	for _, tt := range rows {
+		t.Run(tt.name, func(t *testing.T) {
+			full := validEnv()
+			e := map[string]string{}
+			set := map[string]bool{}
+			for _, v := range tt.set {
+				e[v] = full[v]
+				set[v] = true
+			}
+			cfg, err := LoadConfig(envFrom(e))
+			if cfg != nil || err == nil {
+				t.Fatal("want error")
+			}
+			for _, v := range required {
+				if named := strings.Contains(err.Error(), v); named == set[v] {
+					t.Errorf("%s: named=%v set=%v in %q", v, named, set[v], err)
+				}
+			}
+		})
 	}
+}
 
-	e := validEnv()
-	delete(e, EnvGitHubSecret)
-	_, err = LoadConfig(envFrom(e))
-	if err == nil || !strings.Contains(err.Error(), EnvGitHubSecret) {
-		t.Errorf("got %v", err)
+func TestLoadConfigHostNormalized(t *testing.T) {
+	for _, u := range []string{"https://Odonian-MCP.Example.ts.net", "https://odonian-mcp.example.ts.net:443"} {
+		e := validEnv()
+		e[EnvPublicURL] = u
+		cfg, err := LoadConfig(envFrom(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Host() != "odonian-mcp.example.ts.net" || cfg.Issuer() != "https://odonian-mcp.example.ts.net" {
+			t.Errorf("%s: host %q issuer %q", u, cfg.Host(), cfg.Issuer())
+		}
 	}
 }
 

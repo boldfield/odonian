@@ -46,6 +46,39 @@ func TestWrongHost(t *testing.T) {
 	}
 }
 
+func TestHostMatchingNormalized(t *testing.T) {
+	cfg := testConfig(t)
+	h := Wrap(cfg, NewMux(cfg))
+	for _, host := range []string{"ODONIAN-MCP.example.ts.net", "odonian-mcp.example.ts.net:443"} {
+		if rec := do(h, "GET", "/healthz", host, nil); rec.Code != 200 {
+			t.Errorf("host %q = %d", host, rec.Code)
+		}
+	}
+}
+
+func TestWrongHostCountsAgainstInFlightLimit(t *testing.T) {
+	cfg := testConfig(t)
+	release := make(chan struct{})
+	started := make(chan struct{}, maxInFlight)
+	h := Wrap(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+	}))
+	var wg sync.WaitGroup
+	for i := 0; i < maxInFlight; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); do(h, "GET", "/", cfg.Host(), nil) }()
+	}
+	for i := 0; i < maxInFlight; i++ {
+		<-started
+	}
+	if rec := do(h, "GET", "/", "evil.example", nil); rec.Code != 503 {
+		t.Errorf("wrong-host request at the cap = %d, want 503", rec.Code)
+	}
+	close(release)
+	wg.Wait()
+}
+
 func TestBodyCap(t *testing.T) {
 	cfg := testConfig(t)
 	var readErr error

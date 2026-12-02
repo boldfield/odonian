@@ -6,12 +6,12 @@ import (
 )
 
 const (
-	maxBodyBytes     = 1 << 20
-	maxInFlight      = 16
-	readHeaderTimout = 5 * time.Second
-	readTimeout      = 30 * time.Second
-	writeTimeout     = 60 * time.Second
-	idleTimeout      = 120 * time.Second
+	maxBodyBytes      = 1 << 20
+	maxInFlight       = 16
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 30 * time.Second
+	writeTimeout      = 60 * time.Second
+	idleTimeout       = 120 * time.Second
 )
 
 // NewMux builds the MCP listener's mux. Later tasks add routes here.
@@ -24,20 +24,20 @@ func NewMux(cfg *Config) *http.ServeMux {
 	return mux
 }
 
-// Wrap applies the listener-wide limits: a Host check (421), a 1 MB body cap and at most
-// 16 requests in flight (503 beyond that).
+// Wrap applies the listener-wide limits: at most 16 requests in flight (503 beyond that,
+// whatever the request), a Host check (421) and a 1 MB body cap.
 func Wrap(cfg *Config, next http.Handler) http.Handler {
 	sem := make(chan struct{}, maxInFlight)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != cfg.Host() {
-			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
-			return
-		}
 		select {
 		case sem <- struct{}{}:
 			defer func() { <-sem }()
 		default:
 			http.Error(w, "too many requests in flight", http.StatusServiceUnavailable)
+			return
+		}
+		if normalizeHost(r.Host) != cfg.Host() {
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
@@ -50,7 +50,7 @@ func NewServer(cfg *Config) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           Wrap(cfg, NewMux(cfg)),
-		ReadHeaderTimeout: readHeaderTimout,
+		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,

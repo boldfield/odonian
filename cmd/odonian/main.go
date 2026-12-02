@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -515,12 +516,23 @@ func runServer() {
 	// Gracefully shutdown the server
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
-	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("shutdown error: %v", err)
-	}
+	servers := []*http.Server{httpServer}
 	if mcpServer != nil {
-		if err := mcpServer.Shutdown(shutdownCtx); err != nil {
-			log.Fatalf("MCP shutdown error: %v", err)
+		servers = append(servers, mcpServer)
+	}
+	errs := make([]error, len(servers))
+	var wg sync.WaitGroup
+	for i, srv := range servers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = srv.Shutdown(shutdownCtx)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			log.Fatalf("shutdown error (%s): %v", servers[i].Addr, err)
 		}
 	}
 }

@@ -86,10 +86,11 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || u.User != nil {
 		return nil, fmt.Errorf("%s must be an origin with no path, query or fragment", EnvPublicURL)
 	}
-	cfg.PublicURL = "https://" + u.Host
+	host := normalizeHost(u.Host)
+	cfg.PublicURL = "https://" + host
 	cfg.issuer = cfg.PublicURL
 	cfg.resource = cfg.PublicURL + "/mcp"
-	cfg.host = u.Host
+	cfg.host = host
 
 	for _, part := range strings.Split(getenv(EnvGitHubUserIDs), ",") {
 		part = strings.TrimSpace(part)
@@ -128,4 +129,10 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 
 	cfg.TrustForwardedFor = getenv(EnvTrustForwardedFor) == "true"
 	return cfg, nil
+}
+
+// normalizeHost lowercases a Host value and drops the default https port, so the
+// configured host and a client's Host header compare equal.
+func normalizeHost(h string) string {
+	return strings.TrimSuffix(strings.ToLower(h), ":443")
 }
