@@ -97,7 +97,8 @@ func (l *addrLimiter) evict(now time.Time) {
 // without its port, or with trust the last X-Forwarded-For entry when it is an IP.
 func callerAddr(r *http.Request, trustForwardedFor bool) string {
 	if trustForwardedFor {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		// Repeated field lines are one comma-joined list; Get would return only the first.
+		if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); xff != "" {
 			last := strings.TrimSpace(xff[strings.LastIndex(xff, ",")+1:])
 			if ip := parseIP(last); ip != "" {
 				return ip

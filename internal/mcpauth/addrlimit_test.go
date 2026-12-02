@@ -23,6 +23,7 @@ func TestCallerAddr(t *testing.T) {
 		{"ipv6 entry", true, "192.0.2.1:1234", []string{"2001:db8::1"}, "2001:db8::1"},
 		{"ipv6 entry with port", true, "192.0.2.1:1234", []string{"[2001:db8::1]:443"}, "2001:db8::1"},
 		{"non-ip last entry", true, "192.0.2.1:1234", []string{"203.0.113.9, unknown"}, "192.0.2.1"},
+		{"repeated lines", true, "192.0.2.1:1234", []string{"6.6.6.6", "203.0.113.9"}, "203.0.113.9"},
 		{"no header", true, "192.0.2.1:1234", nil, "192.0.2.1"},
 		{"ipv6 remote", false, "[2001:db8::2]:80", nil, "2001:db8::2"},
 	}
