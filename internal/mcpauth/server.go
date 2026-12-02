@@ -31,7 +31,7 @@ func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
 	})
 	newAuthorizer(cfg).register(mux)
 	registerMetadata(mux, cfg)
-	RegisterToken(mux, s)
+	RegisterToken(mux, cfg, s)
 	mux.Handle("POST /mcp", mcpHandler(cfg, s))
 	return mux
 }
