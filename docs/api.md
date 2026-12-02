@@ -131,6 +131,7 @@ curl -H "Authorization: Bearer token" \
 
 **Query Parameters:**
 
+- `limit` (optional): Return at most this many projects (the first in creation order), applied in the database. A positive integer no greater than 1000; anything else is `400 INVALID_LIMIT`. The response is still a bare array.
 - `claimable=true`: Include only projects with at least one claimable, unarchived task.
 - `model`: Restrict matching work to this model when `claimable=true`.
 - `kind`: Restrict matching work to `implement`, `review`, or `merge` when `claimable=true`.
@@ -240,6 +241,7 @@ curl -H "Authorization: Bearer token" \
 
 **Query Parameters:**
 - `kind` (optional): Filter by `"design"` or `"feature_spec"`
+- `limit` (optional): Return at most this many documents (the first in the usual order), applied in the database. A positive integer no greater than 1000; anything else is `400 INVALID_LIMIT`. The response is still a bare array.
 
 **Response (200 OK):**
 ```json
@@ -1418,6 +1420,10 @@ The separate `POST /tasks/{id}/supersede` endpoint also rejects these terminal s
 #### `GET /tasks/{id}/events`
 
 Return the task's retained audit events, oldest first, ordered by `created_at` and then `id`.
+
+**Query Parameters:**
+- `order` (optional): `asc` (default) or `desc`. `desc` is the exact reverse of `asc` (`created_at` then `id`, both descending), so events with equal timestamps keep a stable order. Anything else is `400 INVALID_ORDER`.
+- `limit` (optional): Return at most this many events (the first in the chosen order), applied in the database. A positive integer no greater than 1000; anything else is `400 INVALID_LIMIT`. The response is still a bare array.
 
 ```bash
 curl -H "Authorization: Bearer token" \
