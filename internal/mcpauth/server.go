@@ -34,7 +34,7 @@ func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
 	mux.Handle("/oauth/authorize", limitByAddr(cfg, newAddrLimiter(), authorize))
 	registerMetadata(mux, cfg)
 	token := http.NewServeMux()
-	RegisterToken(token, s)
+	RegisterToken(token, cfg, s)
 	mux.Handle("/oauth/token", limitByAddr(cfg, newAddrLimiter(), token))
 	mux.Handle("POST /mcp", mcpHandler(cfg, s))
 	return mux
