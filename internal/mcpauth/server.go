@@ -1,0 +1,58 @@
+package mcpauth
+
+import (
+	"net/http"
+	"time"
+)
+
+const (
+	maxBodyBytes     = 1 << 20
+	maxInFlight      = 16
+	readHeaderTimout = 5 * time.Second
+	readTimeout      = 30 * time.Second
+	writeTimeout     = 60 * time.Second
+	idleTimeout      = 120 * time.Second
+)
+
+// NewMux builds the MCP listener's mux. Later tasks add routes here.
+func NewMux(cfg *Config) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	return mux
+}
+
+// Wrap applies the listener-wide limits: a Host check (421), a 1 MB body cap and at most
+// 16 requests in flight (503 beyond that).
+func Wrap(cfg *Config, next http.Handler) http.Handler {
+	sem := make(chan struct{}, maxInFlight)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != cfg.Host() {
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+			return
+		}
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		default:
+			http.Error(w, "too many requests in flight", http.StatusServiceUnavailable)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// NewServer returns the MCP http.Server for cfg.
+func NewServer(cfg *Config) *http.Server {
+	return &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           Wrap(cfg, NewMux(cfg)),
+		ReadHeaderTimeout: readHeaderTimout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}

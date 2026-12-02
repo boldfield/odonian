@@ -28,6 +28,7 @@ import (
 	"github.com/boldfield/odonian/internal/checkwatch"
 	"github.com/boldfield/odonian/internal/forge"
 	"github.com/boldfield/odonian/internal/localcommit"
+	"github.com/boldfield/odonian/internal/mcpauth"
 	"github.com/boldfield/odonian/internal/notify"
 	"github.com/boldfield/odonian/internal/policy"
 	"github.com/boldfield/odonian/internal/prwatch"
@@ -244,6 +245,11 @@ func runServer() {
 	authToken := os.Getenv("ODONIAN_TOKEN")
 	if authToken == "" {
 		log.Fatal("ODONIAN_TOKEN environment variable not set")
+	}
+
+	mcpConfig, err := mcpauth.LoadConfig(os.Getenv)
+	if err != nil {
+		log.Fatalf("invalid MCP configuration: %v", err)
 	}
 
 	dbPath := os.Getenv("ODONIAN_DB")
@@ -492,6 +498,17 @@ func runServer() {
 		}
 	}()
 
+	var mcpServer *http.Server
+	if mcpConfig != nil {
+		mcpServer = mcpauth.NewServer(mcpConfig)
+		log.Printf("MCP listening on %s", mcpConfig.Addr)
+		go func() {
+			if err := mcpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("MCP server error: %v", err)
+			}
+		}()
+	}
+
 	// Wait for interrupt signal
 	<-sigCtx.Done()
 
@@ -500,6 +517,11 @@ func runServer() {
 	defer shutdownCancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		log.Fatalf("shutdown error: %v", err)
+	}
+	if mcpServer != nil {
+		if err := mcpServer.Shutdown(shutdownCtx); err != nil {
+			log.Fatalf("MCP shutdown error: %v", err)
+		}
 	}
 }
 
