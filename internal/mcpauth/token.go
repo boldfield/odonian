@@ -8,6 +8,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/boldfield/odonian/internal/store"
@@ -19,6 +20,9 @@ const Scope = "operator"
 // ReasonCodeReplay is the revocation reason recorded when a used code is presented again.
 const ReasonCodeReplay = "code_replay"
 
+// ReasonRefreshReplay is the revocation reason recorded when a used refresh token is presented again.
+const ReasonRefreshReplay = "refresh_replay"
+
 // TokenStore is the persistence the token endpoint needs.
 type TokenStore interface {
 	store.MCPCodeStore
@@ -27,17 +31,18 @@ type TokenStore interface {
 
 // TokenHandler serves POST /oauth/token (docs/features/mcp-server.md, "Token endpoint").
 type TokenHandler struct {
+	cfg   *Config
 	store TokenStore
 }
 
 // NewTokenHandler returns the token endpoint handler.
-func NewTokenHandler(s TokenStore) *TokenHandler {
-	return &TokenHandler{store: s}
+func NewTokenHandler(cfg *Config, s TokenStore) *TokenHandler {
+	return &TokenHandler{cfg: cfg, store: s}
 }
 
 // RegisterToken adds POST /oauth/token to mux.
-func RegisterToken(mux *http.ServeMux, s TokenStore) {
-	mux.Handle("POST /oauth/token", NewTokenHandler(s))
+func RegisterToken(mux *http.ServeMux, cfg *Config, s TokenStore) {
+	mux.Handle("POST /oauth/token", NewTokenHandler(cfg, s))
 }
 
 func writeTokenJSON(w http.ResponseWriter, status int, v any) {
@@ -73,6 +78,8 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch form.Get("grant_type") {
 	case "authorization_code":
 		h.authorizationCode(w, r)
+	case "refresh_token":
+		h.refreshToken(w, r)
 	case "":
 		writeTokenError(w, "invalid_request", "grant_type is required")
 	default:
@@ -133,5 +140,63 @@ func (h *TokenHandler) authorizationCode(w http.ResponseWriter, r *http.Request)
 		writeTokenError(w, "invalid_grant", "authorization code is invalid")
 	default:
 		writeTokenError(w, "invalid_grant", "authorization code is invalid")
+	}
+}
+
+func (h *TokenHandler) refreshToken(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	form := r.PostForm
+	token, clientID := form.Get("refresh_token"), form.Get("client_id")
+	if token == "" || clientID == "" {
+		writeTokenError(w, "invalid_request", "refresh_token and client_id are required")
+		return
+	}
+	info, err := h.store.LookupMCPRefreshToken(ctx, token)
+	if errors.Is(err, store.ErrMCPTokenNotFound) {
+		writeTokenError(w, "invalid_grant", "refresh token is invalid")
+		return
+	}
+	if err != nil {
+		log.Printf("mcp token: look up refresh token: %v", err)
+		writeTokenJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "internal error"})
+		return
+	}
+	// A used token is not refused here: the atomic rotate reports the replay so the grant is revoked.
+	_, clientConfigured := NewRegistry(h.cfg.Clients).Lookup(clientID)
+	if subtle.ConstantTimeCompare([]byte(clientID), []byte(info.ClientID)) != 1 ||
+		(form.Has("resource") && form.Get("resource") != info.Resource) ||
+		!clientConfigured ||
+		!slices.Contains(h.cfg.GitHubUserIDs, info.GitHubUserID) ||
+		info.Revoked || info.GrantExpired {
+		writeTokenError(w, "invalid_grant", "refresh token is invalid")
+		return
+	}
+
+	res, err := h.store.RotateMCPRefreshToken(ctx, token)
+	if err != nil {
+		log.Printf("mcp token: rotate refresh token: %v", err)
+		writeTokenJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "internal error"})
+		return
+	}
+	switch res.Status {
+	case store.MCPRotated:
+		log.Printf("mcp token: refreshed grant=%s github_id=%d client=%s", res.GrantID, info.GitHubUserID, info.ClientID)
+		writeTokenJSON(w, http.StatusOK, map[string]any{
+			"access_token":  res.AccessToken,
+			"token_type":    "Bearer",
+			"expires_in":    int(store.MCPAccessTokenTTL / time.Second),
+			"refresh_token": res.RefreshToken,
+			"scope":         Scope,
+		})
+	case store.MCPRotateAlreadyUsed:
+		if res.GrantID != "" {
+			if err := h.store.RevokeMCPGrant(ctx, res.GrantID, ReasonRefreshReplay); err != nil {
+				log.Printf("mcp token: revoke grant %s after refresh replay: %v", res.GrantID, err)
+			}
+		}
+		log.Printf("mcp token: refresh replay grant=%s github_id=%d client=%s", res.GrantID, info.GitHubUserID, info.ClientID)
+		writeTokenError(w, "invalid_grant", "refresh token is invalid")
+	default:
+		writeTokenError(w, "invalid_grant", "refresh token is invalid")
 	}
 }

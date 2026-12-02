@@ -22,7 +22,7 @@ func NewMux(cfg *Config, s TokenStore) *http.ServeMux {
 		_, _ = w.Write([]byte("ok"))
 	})
 	registerMetadata(mux, cfg)
-	RegisterToken(mux, s)
+	RegisterToken(mux, cfg, s)
 	return mux
 }
 
