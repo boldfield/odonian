@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -81,12 +82,34 @@ func TestMetadataDocuments(t *testing.T) {
 func TestMetadataIgnoresRequestHeaders(t *testing.T) {
 	cfg := metaCfg(t)
 	h := Wrap(cfg, NewMux(cfg))
-	hdr := map[string]string{"X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "http", "X-Forwarded-Port": "1", "Forwarded": "host=evil.example"}
-	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"} {
+	hdr := map[string]string{"X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "http", "X-Forwarded-Port": "1", "X-Forwarded-For": "203.0.113.9", "Forwarded": "host=evil.example"}
+	paths := []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server"}
+	hosts := []string{"ODONIAN-MCP.Example.TS.NET", "odonian-mcp.example.ts.net:443"}
+	fetch := func(p, host string, hdr map[string]string) (int, string) {
+		req := httptest.NewRequest("GET", "https://odonian-mcp.example.ts.net"+p, nil)
+		if host != "" {
+			req.Host = host
+		}
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	for _, p := range paths {
 		_, _, plain := getDoc(t, h, p, nil)
-		_, _, forged := getDoc(t, h, p, hdr)
-		if plain != forged {
+		if _, forged := fetch(p, "", hdr); plain != forged {
 			t.Errorf("%s differs with forwarded headers", p)
+		}
+		for _, host := range hosts {
+			code, body := fetch(p, host, hdr)
+			if code != 200 || body != plain {
+				t.Errorf("%s with Host %q: status %d, body differs=%v", p, host, code, body != plain)
+			}
+		}
+		if code, body := fetch(p, "evil.example", nil); code != 421 || strings.Contains(body, "evil.example") {
+			t.Errorf("%s foreign Host: status %d", p, code)
 		}
 	}
 }
