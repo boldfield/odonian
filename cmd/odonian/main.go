@@ -440,6 +440,10 @@ func runServer() {
 		log.Printf("pruned %d old events", deletedCount)
 	}
 
+	if mcpConfig != nil {
+		mcpauth.StartMaintenance(ctx, mcpConfig, s, time.Hour)
+	}
+
 	// Create API server
 	apiServer := api.New(s, authToken, leaseTTL, maxReviewRounds, escalationThresholds, researchEscalationThresholds, researchRoundBudget, pprofEnabled, slowRequestThresholdMs, logger)
 

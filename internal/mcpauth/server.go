@@ -22,16 +22,44 @@ type ServerStore interface {
 	store.MCPCredentialStore
 }
 
+// Option adjusts how the listener is built. The server command passes none.
+type Option func(*options)
+
+type options struct {
+	githubAuthorizeURL, githubTokenURL, githubAPIURL string
+}
+
+// WithGitHubURLs points the GitHub leg at other endpoints; tests use it to reach a fake GitHub.
+func WithGitHubURLs(authorizeURL, tokenURL, apiURL string) Option {
+	return func(o *options) {
+		o.githubAuthorizeURL, o.githubTokenURL, o.githubAPIURL = authorizeURL, tokenURL, apiURL
+	}
+}
+
 // NewMux builds the MCP listener's mux, serving the token endpoint and /mcp from s. Later tasks add routes here.
-func NewMux(cfg *Config, s ServerStore) *http.ServeMux {
+func NewMux(cfg *Config, s ServerStore, opts ...Option) *http.ServeMux {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	a := newAuthorizer(cfg)
+	if o.githubAuthorizeURL != "" {
+		a.githubAuthorizeURL = o.githubAuthorizeURL
+	}
 	a.register(mux)
-	newCallback(a, s).register(mux)
+	cb := newCallback(a, s)
+	if o.githubTokenURL != "" {
+		cb.githubTokenURL = o.githubTokenURL
+	}
+	if o.githubAPIURL != "" {
+		cb.githubAPIURL = o.githubAPIURL
+	}
+	cb.register(mux)
 	registerMetadata(mux, cfg)
 	RegisterToken(mux, cfg, s)
 	mux.Handle("POST /mcp", mcpHandler(cfg, s))
@@ -60,10 +88,10 @@ func Wrap(cfg *Config, next http.Handler) http.Handler {
 }
 
 // NewServer returns the MCP http.Server for cfg.
-func NewServer(cfg *Config, s ServerStore) *http.Server {
+func NewServer(cfg *Config, s ServerStore, opts ...Option) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           Wrap(cfg, NewMux(cfg, s)),
+		Handler:           Wrap(cfg, NewMux(cfg, s, opts...)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
