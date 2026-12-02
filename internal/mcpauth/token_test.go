@@ -214,3 +214,41 @@ func TestTokenReplayWithWrongVerifierDoesNotRevoke(t *testing.T) {
 		t.Errorf("grant revoked by a request that failed PKCE: %+v", grants)
 	}
 }
+
+func TestTokenReplayAfterExpiryRevokesGrant(t *testing.T) {
+	e := newTokenEnv(t)
+	code := e.issue()
+	if rec := e.form(code, nil); rec.Code != 200 {
+		t.Fatalf("first = %d", rec.Code)
+	}
+	*e.now = e.now.Add(2 * time.Minute)
+	if got := errCode(t, e.form(code, nil)); got != "invalid_grant" {
+		t.Errorf("replay after expiry: %s", got)
+	}
+	grants, err := e.s.ListMCPGrants(context.Background())
+	if err != nil || len(grants) != 1 || grants[0].RevokedReason != ReasonCodeReplay {
+		t.Errorf("grants = %+v, %v", grants, err)
+	}
+}
+
+func TestTokenThroughProductionServer(t *testing.T) {
+	cfg := testConfig(t)
+	e := newTokenEnv(t)
+	h := NewServer(cfg, e.s).Handler
+	code := e.issue()
+	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {"a"}, "code_verifier": {tokVerifier}}
+	req := func(host string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/oauth/token", strings.NewReader(v.Encode()))
+		r.Host = host
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	if rec := req("evil.example"); rec.Code != 421 {
+		t.Errorf("wrong host = %d", rec.Code)
+	}
+	if rec := req(cfg.Host()); rec.Code != 200 {
+		t.Errorf("token via NewServer = %d %s", rec.Code, rec.Body)
+	}
+}

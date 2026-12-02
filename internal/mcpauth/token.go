@@ -98,8 +98,8 @@ func (h *TokenHandler) authorizationCode(w http.ResponseWriter, r *http.Request)
 		writeTokenJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "internal error"})
 		return
 	}
-	if info.Expired ||
-		subtle.ConstantTimeCompare([]byte(clientID), []byte(info.ClientID)) != 1 ||
+	// Expiry is left to the atomic redeem so that replaying a used, expired code still revokes its grant.
+	if subtle.ConstantTimeCompare([]byte(clientID), []byte(info.ClientID)) != 1 ||
 		!VerifyS256(verifier, info.CodeChallenge) ||
 		(form.Has("resource") && form.Get("resource") != info.Resource) ||
 		(form.Has("redirect_uri") && form.Get("redirect_uri") != info.RedirectURI) {

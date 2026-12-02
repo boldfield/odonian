@@ -43,7 +43,7 @@ func strs(s ...string) []any {
 }
 
 func TestMetadataDocuments(t *testing.T) {
-	h := NewMux(metaCfg(t))
+	h := NewMux(metaCfg(t), nil)
 	base := "https://odonian-mcp.example.ts.net"
 	wantRes := map[string]any{
 		"resource":                 base + "/mcp",
@@ -81,7 +81,7 @@ func TestMetadataDocuments(t *testing.T) {
 
 func TestMetadataIgnoresRequestHeaders(t *testing.T) {
 	cfg := metaCfg(t)
-	h := Wrap(cfg, NewMux(cfg))
+	h := Wrap(cfg, NewMux(cfg, nil))
 	hdr := map[string]string{"X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "http", "X-Forwarded-Port": "1", "X-Forwarded-For": "203.0.113.9", "Forwarded": "host=evil.example"}
 	paths := []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server"}
 	hosts := []string{"ODONIAN-MCP.Example.TS.NET", "odonian-mcp.example.ts.net:443"}
