@@ -51,7 +51,9 @@ func NewMux(cfg *Config, s ServerStore, opts ...Option) *http.ServeMux {
 	if o.githubAuthorizeURL != "" {
 		a.githubAuthorizeURL = o.githubAuthorizeURL
 	}
-	a.register(mux)
+	authorize := http.NewServeMux()
+	a.register(authorize)
+	mux.Handle("/oauth/authorize", limitByAddr(cfg, newAddrLimiter(), authorize))
 	cb := newCallback(a, s)
 	if o.githubTokenURL != "" {
 		cb.githubTokenURL = o.githubTokenURL
@@ -61,7 +63,9 @@ func NewMux(cfg *Config, s ServerStore, opts ...Option) *http.ServeMux {
 	}
 	cb.register(mux)
 	registerMetadata(mux, cfg)
-	RegisterToken(mux, cfg, s)
+	token := http.NewServeMux()
+	RegisterToken(token, cfg, s)
+	mux.Handle("/oauth/token", limitByAddr(cfg, newAddrLimiter(), token))
 	mux.Handle("POST /mcp", mcpHandler(cfg, s))
 	return mux
 }
