@@ -171,12 +171,13 @@ arguments.
 | `whoami` | none | Read-only. Returns `login` and `id`. |
 | `list_projects` | `limit` (optional) | Read-only. `limit` 1 to 200, default 100. Returns `projects` and `has_more`. |
 | `list_documents` | `project_id`, `limit` (optional) | Read-only. `limit` 1 to 200, default 100. Returns `documents` and `has_more`. |
+| `create_document` | `project_id`, `kind`, `title` (optional), `ref` (optional), `commit` (optional) | Not marked destructive. `kind` is `design` or `feature_spec`; `ref` is where the document lives, for example a path in the repository. |
+| `create_tasks` | `project_id`, `tasks` | Not marked destructive. At most 10 tasks per call; more is refused with `TOO_MANY_TASKS` and nothing is created. Each task takes `key`, `title`, `spec`, `document_id`, `depends_on` (task ids, or keys of tasks in the same batch), `model`, `review_models`, `agent_merge`, `escalate` (default true), `track` (default `build`), `await_checks`, `branch` and `priority` (1 to 1000, default 500). Returns `tasks`. There is no idempotency key: if the response is lost, list the document's tasks before retrying, or the batch can be created twice. |
 | `update_task` | `task_id`; at least one of `review_models`, `depends_on`, `await_checks` | Marked destructive. A field left out is unchanged; `depends_on` replaces all dependencies and `[]` clears them; `review_models` retires active reviewers; `await_checks: false` turns it off. |
 | `set_task_priority` | `task_id`, `priority`, `action_key`, `reason` | `priority` 1 to 1000. `action_key` and `reason` are required; you choose the key and reuse it when retrying the same action. |
 | `move_task_to_front` | `task_id`, `action_key`, `reason` | `action_key` and `reason` are required; reuse the key when retrying the same action. |
 
-The design lists further tools (`list_tasks`, `get_task`, `get_task_events`, `create_document`,
-`create_tasks`, `promote_task`, `transition_task`, `hold_task`, `release_task`). They are not
+The design lists further tools (`list_tasks`, `get_task`, `get_task_events`, `promote_task`, `transition_task`, `hold_task`, `release_task`). They are not
 registered yet, so this reference does not describe them.
 
 ## Status
