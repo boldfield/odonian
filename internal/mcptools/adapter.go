@@ -52,7 +52,6 @@ var operations = map[string]Operation{
 	"release_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/release", PathValues: []string{"id"}, Actor: true},
 	"transition_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/transition",
 		PathValues: []string{"id"}, BodyFields: []string{"to", "note"}, Actor: true},
-=======
 	"create_document": {Method: http.MethodPost, Pattern: "/projects/{id}/documents",
 		PathValues: []string{"id"}, BodyFields: []string{"kind", "title", "ref", "commit"}},
 	"create_tasks": {Method: http.MethodPost, Pattern: "/projects/{id}/tasks",
