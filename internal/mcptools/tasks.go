@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -17,7 +18,7 @@ const (
 
 type listTasksInput struct {
 	ProjectID         string `json:"project_id" jsonschema:"the project whose tasks to list"`
-	State             string `json:"state" jsonschema:"only tasks in this state"`
+	State             string `json:"state,omitempty" jsonschema:"required: only tasks in this state"`
 	Kind              string `json:"kind,omitempty" jsonschema:"only tasks of this kind: implement, review or merge"`
 	Model             string `json:"model,omitempty" jsonschema:"only tasks for this model tier"`
 	Assignee          string `json:"assignee,omitempty" jsonschema:"only tasks assigned to this agent"`
@@ -38,7 +39,9 @@ type getTaskEventsInput struct {
 
 func (a *Adapter) listTasks(ctx context.Context, _ *mcp.CallToolRequest, in listTasksInput) (*mcp.CallToolResult, any, error) {
 	if in.State == "" {
-		return nil, nil, fmt.Errorf("state is required")
+		res := errorResult(400, "INVALID_STATE", "state is required")
+		a.audit(ctx, "list_tasks", map[string]any{"project_id": in.ProjectID}, res.Status, time.Now())
+		return toolResult(res), nil, nil
 	}
 	input := map[string]any{"id": in.ProjectID, "project_id": in.ProjectID, "state": in.State, "fields": "summary"}
 	for k, v := range map[string]string{"kind": in.Kind, "model": in.Model, "assignee": in.Assignee} {

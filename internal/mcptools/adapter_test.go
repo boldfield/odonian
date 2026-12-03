@@ -298,3 +298,23 @@ func TestEventTextIsCutOnCharacters(t *testing.T) {
 		t.Errorf("full note was changed")
 	}
 }
+
+func TestEventsCutBeforeTheBodyCap(t *testing.T) {
+	long := strings.Repeat("x", 6000)
+	var events []map[string]any
+	for i := 60; i > 0; i-- {
+		events = append(events, map[string]any{"id": strconv.Itoa(i), "note": long})
+	}
+	if b, _ := json.Marshal(events); len(b) <= maxResultBytes {
+		t.Fatalf("uncut body is only %d bytes", len(b))
+	}
+	a := eventsAdapter(events)
+	got := callTool(t, a, "get_task_events", `{"task_id":"t"}`).Result.StructuredContent
+	ev, ok := got["events"].([]any)
+	if !ok || got["truncated"] != nil || len(ev) != 50 || got["has_more"] != true {
+		t.Fatalf("result: truncated=%v events=%d has_more=%v", got["truncated"], len(ev), got["has_more"])
+	}
+	if note := ev[0].(map[string]any)["note"].(string); !strings.Contains(note, "more characters") {
+		t.Errorf("note not cut: %.40s", note)
+	}
+}

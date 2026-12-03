@@ -21,6 +21,9 @@ const (
 	maxResultBytes = 256 * 1024
 	// callTimeout is the deadline for one tool call.
 	callTimeout = 30 * time.Second
+	// maxEventsBody is the REST body kept for get_task_events, which cuts long event text
+	// before the result is held to maxResultBytes.
+	maxEventsBody = 8 * 1024 * 1024
 )
 
 // Operation is one entry in the adapter's table: the REST route a tool calls and how tool
@@ -35,6 +38,10 @@ type Operation struct {
 	BodyFields []string
 	// Actor marks a REST body that has an actor field; the adapter sets it from the token.
 	Actor bool
+	// MaxBody is how many bytes of the REST body are kept; zero means maxResultBytes. A tool
+	// that shrinks the decoded value before returning it sets this higher, and the encoded MCP
+	// result is still held to maxResultBytes.
+	MaxBody int
 }
 
 // operations is the fixed table. Nothing outside it can be called through the adapter.
@@ -45,7 +52,13 @@ var operations = map[string]Operation{
 	"list_tasks": {Method: http.MethodGet, Pattern: "/projects/{id}/tasks", PathValues: []string{"id"},
 		Query: []string{"state", "kind", "model", "assignee", "include_archived", "include_superseded", "limit", "fields"}},
 	"get_task":        {Method: http.MethodGet, Pattern: "/tasks/{id}", PathValues: []string{"id"}},
-	"get_task_events": {Method: http.MethodGet, Pattern: "/tasks/{id}/events", PathValues: []string{"id"}, Query: []string{"limit", "order"}},
+	"get_task_events": {Method: http.MethodGet, Pattern: "/tasks/{id}/events", PathValues: []string{"id"}, Query: []string{"limit", "order"}, MaxBody: maxEventsBody},
+	"update_task": {Method: http.MethodPatch, Pattern: "/tasks/{id}", PathValues: []string{"id"},
+		BodyFields: []string{"review_models", "depends_on", "await_checks"}, Actor: true},
+	"set_task_priority": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/set", PathValues: []string{"id"},
+		BodyFields: []string{"priority", "action_key", "reason"}, Actor: true},
+	"move_task_to_front": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/front", PathValues: []string{"id"},
+		BodyFields: []string{"action_key", "reason"}, Actor: true},
 }
 
 // Adapter calls REST handlers in process on behalf of tool calls.
@@ -80,6 +93,7 @@ type capture struct {
 	status int
 	body   bytes.Buffer
 	cut    bool
+	limit  int
 }
 
 func (c *capture) Header() http.Header { return c.header }
@@ -98,7 +112,7 @@ func (c *capture) Write(p []byte) (int, error) {
 	if c.status == 0 {
 		c.status = http.StatusOK
 	}
-	if room := maxResultBytes + 1 - c.body.Len(); room > 0 {
+	if room := c.limit + 1 - c.body.Len(); room > 0 {
 		c.body.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
@@ -199,7 +213,11 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		req.SetPathValue(name, fmt.Sprint(input[name]))
 	}
 
-	w := &capture{header: http.Header{}}
+	bodyLimit := op.MaxBody
+	if bodyLimit == 0 {
+		bodyLimit = maxResultBytes
+	}
+	w := &capture{header: http.Header{}, limit: bodyLimit}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -226,9 +244,9 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		status = http.StatusOK
 	}
 	raw := w.body.Bytes()
-	truncated := len(raw) > maxResultBytes
+	truncated := len(raw) > bodyLimit
 	if truncated {
-		raw = raw[:maxResultBytes]
+		raw = raw[:bodyLimit]
 	}
 	res := Result{Status: status, IsError: status < 200 || status > 299, Truncated: truncated}
 	if truncated {
