@@ -251,3 +251,29 @@ func CSRFTokenValid(p Pending, submitted string) bool {
 	}
 	return subtle.ConstantTimeCompare([]byte(p.CSRFToken), []byte(submitted)) == 1
 }
+
+// TakeForCallback returns and removes the consented, unexpired request that the
+// session cookie names, but only if upstreamState is the state recorded on it.
+// A request that does not match is left untouched, so another browser's
+// request cannot be consumed by a stray or forged callback.
+func (s *PendingStore) TakeForCallback(sessionID, upstreamState string) (Pending, bool) {
+	if sessionID == "" || upstreamState == "" {
+		return Pending{}, false
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.bySession[sessionID]
+	if !ok {
+		return Pending{}, false
+	}
+	if s.expired(p, now) {
+		s.remove(p)
+		return Pending{}, false
+	}
+	if !p.Consented || subtle.ConstantTimeCompare([]byte(p.UpstreamState), []byte(upstreamState)) != 1 {
+		return Pending{}, false
+	}
+	s.remove(p)
+	return *p, true
+}
