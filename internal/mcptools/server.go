@@ -36,6 +36,24 @@ func NewServer(a *Adapter) *mcp.Server {
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		}, a.listDocuments)
 		mcp.AddTool(s, &mcp.Tool{
+			Name: "list_tasks",
+			Description: "Lists a project's tasks in one state, as summaries without spec bodies. state is required. " +
+				"Returns up to limit rows and has_more when there are more.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.listTasks)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "get_task",
+			Description: "Returns a task in full, including its spec, dependencies and links.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.getTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "get_task_events",
+			Description: "Returns a task's events, newest first, up to limit, and has_more when there are older ones. " +
+				"Each event's note, findings and disputes are cut to 2000 characters, with a marker, unless full is true; " +
+				"cut findings and disputes come back as text rather than JSON.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.getTaskEvents)
+		mcp.AddTool(s, &mcp.Tool{
 			Name:        "create_document",
 			Description: "Registers a document (a design or feature spec) in a project.",
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},

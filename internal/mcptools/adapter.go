@@ -38,13 +38,27 @@ type Operation struct {
 	Body string
 	// Actor marks a REST body that has an actor field; the adapter sets it from the token.
 	Actor bool
+	// MaxBody bounds the REST body kept; 0 means maxResultBytes and noBodyCap keeps it all. A
+	// tool that shrinks the decoded value before toolResult caps it uses noBodyCap, so the raw
+	// size never discards a result that would fit once shrunk.
+	MaxBody int
 }
+
+// noBodyCap is Operation.MaxBody for keeping the whole REST body.
+const noBodyCap = -1
 
 // operations is the fixed table. Nothing outside it can be called through the adapter.
 var operations = map[string]Operation{
 	"list_projects": {Method: http.MethodGet, Pattern: "/projects", Query: []string{"limit"}},
 	"list_documents": {Method: http.MethodGet, Pattern: "/projects/{id}/documents",
 		PathValues: []string{"id"}, Query: []string{"limit"}},
+	"list_tasks": {Method: http.MethodGet, Pattern: "/projects/{id}/tasks", PathValues: []string{"id"},
+		Query: []string{"state", "kind", "model", "assignee", "include_archived", "include_superseded", "fields", "limit"}},
+	"get_task": {Method: http.MethodGet, Pattern: "/tasks/{id}", PathValues: []string{"id"}},
+	// Rows are bounded by limit in the database; get_task_events cuts each event's text before
+	// toolResult applies the result cap.
+	"get_task_events": {Method: http.MethodGet, Pattern: "/tasks/{id}/events", PathValues: []string{"id"},
+		Query: []string{"limit", "order"}, MaxBody: noBodyCap},
 	"create_document": {Method: http.MethodPost, Pattern: "/projects/{id}/documents",
 		PathValues: []string{"id"}, BodyFields: []string{"kind", "title", "ref", "commit"}},
 	"create_tasks": {Method: http.MethodPost, Pattern: "/projects/{id}/tasks",
@@ -88,7 +102,8 @@ type capture struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
-	cut    bool
+	// max is the body size kept: one byte more is captured to detect a cut. Negative keeps all.
+	max int
 }
 
 func (c *capture) Header() http.Header { return c.header }
@@ -107,7 +122,9 @@ func (c *capture) Write(p []byte) (int, error) {
 	if c.status == 0 {
 		c.status = http.StatusOK
 	}
-	if room := maxResultBytes + 1 - c.body.Len(); room > 0 {
+	if c.max < 0 {
+		c.body.Write(p)
+	} else if room := c.max + 1 - c.body.Len(); room > 0 {
 		c.body.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
@@ -211,7 +228,11 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		req.SetPathValue(name, fmt.Sprint(input[name]))
 	}
 
-	w := &capture{header: http.Header{}}
+	maxBody := op.MaxBody
+	if maxBody == 0 {
+		maxBody = maxResultBytes
+	}
+	w := &capture{header: http.Header{}, max: maxBody}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -238,9 +259,9 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		status = http.StatusOK
 	}
 	raw := w.body.Bytes()
-	truncated := len(raw) > maxResultBytes
+	truncated := maxBody >= 0 && len(raw) > maxBody
 	if truncated {
-		raw = raw[:maxResultBytes]
+		raw = raw[:maxBody]
 	}
 	res := Result{Status: status, IsError: status < 200 || status > 299, Truncated: truncated}
 	if truncated {
