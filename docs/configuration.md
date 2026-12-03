@@ -226,7 +226,7 @@ An optional remote MCP endpoint for operator sessions, on its own listener. Setu
 The feature is off unless every required variable is set. If none is set, no MCP listener starts. If
 some are set and others are not, the server exits at startup with `invalid MCP configuration:
 MCP configuration incomplete, missing: <names>`. Other startup errors, all fatal and prefixed
-`invalid MCP configuration:`: a public URL that is not `https` or has a path, query or fragment; a user
+`invalid MCP configuration:`: a public URL that is not `https` or has a path, query, fragment or userinfo (`user:pass@`); a user
 id that is not a positive integer or an empty user list; `ODONIAN_MCP_CLIENTS` that is not valid JSON, is
 empty, or has an entry with an empty or duplicate `client_id` or no `redirect_uris`. An empty list is
 an error, never "allow everyone". At startup the server also revokes grants whose user id or client id

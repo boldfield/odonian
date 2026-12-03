@@ -144,6 +144,13 @@ takes effect at the next restart.
 - The route must be reachable from the public internet on port 443: claude.ai connects from
   Anthropic's network. Claude Code connects from your machine.
 - Point the route at the MCP port only, never at the REST port.
+- The design's route is a Tailscale Funnel ingress: the Tailscale operator with
+  `ingressClassName: tailscale` and the annotation `tailscale.com/funnel: "true"`. The hostname is a
+  `*.ts.net` name, and `ODONIAN_MCP_PUBLIC_URL` is exactly that origin. The proxy needs Funnel
+  permission in your tailnet policy. Funnel has bandwidth limits that cannot be configured and
+  promises no timeouts, so the server's own limits are the protection.
+- Add a NetworkPolicy that allows only the Tailscale proxy to reach the MCP port. That is what makes
+  `ODONIAN_MCP_TRUST_FORWARDED_FOR=true` safe.
 - TLS may end at the proxy; the hop to the server is plain HTTP.
 - Set `ODONIAN_MCP_TRUST_FORWARDED_FOR=true` only when nothing but your proxy can reach the MCP
   port; otherwise a caller can choose the address it is rate limited under.
