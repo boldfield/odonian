@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/boldfield/odonian/internal/mcptools"
 	"github.com/boldfield/odonian/internal/store"
 )
 
@@ -37,7 +38,7 @@ func WithGitHubURLs(authorizeURL, tokenURL, apiURL string) Option {
 }
 
 // NewMux builds the MCP listener's mux, serving the token endpoint and /mcp from s. Later tasks add routes here.
-func NewMux(cfg *Config, s ServerStore, opts ...Option) *http.ServeMux {
+func NewMux(cfg *Config, s ServerStore, adapter *mcptools.Adapter, opts ...Option) *http.ServeMux {
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -66,7 +67,7 @@ func NewMux(cfg *Config, s ServerStore, opts ...Option) *http.ServeMux {
 	token := http.NewServeMux()
 	RegisterToken(token, cfg, s)
 	mux.Handle("/oauth/token", limitByAddr(cfg, newAddrLimiter(), token))
-	mux.Handle("POST /mcp", mcpHandler(cfg, s))
+	mux.Handle("POST /mcp", mcpHandler(cfg, s, adapter))
 	return mux
 }
 
@@ -92,10 +93,10 @@ func Wrap(cfg *Config, next http.Handler) http.Handler {
 }
 
 // NewServer returns the MCP http.Server for cfg.
-func NewServer(cfg *Config, s ServerStore, opts ...Option) *http.Server {
+func NewServer(cfg *Config, s ServerStore, adapter *mcptools.Adapter, opts ...Option) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           Wrap(cfg, NewMux(cfg, s, opts...)),
+		Handler:           Wrap(cfg, NewMux(cfg, s, adapter, opts...)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

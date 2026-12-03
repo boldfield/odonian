@@ -250,7 +250,7 @@ func TestTokenReplayAfterExpiryRevokesGrant(t *testing.T) {
 func TestTokenThroughProductionServer(t *testing.T) {
 	cfg := testConfig(t)
 	e := newTokenEnv(t)
-	h := NewServer(cfg, e.s).Handler
+	h := NewServer(cfg, e.s, nil).Handler
 	code := e.issue()
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {"a"}, "code_verifier": {tokVerifier}}
 	req := func(host string) *httptest.ResponseRecorder {

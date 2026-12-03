@@ -248,7 +248,7 @@ func TestCallbackNotApproved(t *testing.T) {
 
 func TestNewMuxServesCallback(t *testing.T) {
 	_, _, cfg := authzSetup(t)
-	h := Wrap(cfg, NewMux(cfg, nil))
+	h := Wrap(cfg, NewMux(cfg, nil, nil))
 	req := httptest.NewRequest("GET", "https://odonian-mcp.example.ts.net/oauth/github/callback", nil)
 	req.Host = cfg.Host()
 	rec := httptest.NewRecorder()

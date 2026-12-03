@@ -277,7 +277,7 @@ func TestAuthorizeCancel(t *testing.T) {
 
 func TestNewMuxServesAuthorize(t *testing.T) {
 	cfg := testConfig(t)
-	h := Wrap(cfg, NewMux(cfg, nil))
+	h := Wrap(cfg, NewMux(cfg, nil, nil))
 	if rec := do(h, "GET", "/oauth/authorize", cfg.Host(), nil); rec.Code != 400 {
 		t.Errorf("code %d", rec.Code)
 	}

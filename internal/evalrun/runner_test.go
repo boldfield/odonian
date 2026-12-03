@@ -264,10 +264,11 @@ func TestLeaseIsRenewedWhileTheCandidateRuns(t *testing.T) {
 	fb := &faultBackend{Store: h.st, log: h.log}
 	r, _, _ := h.runner(func(c *Config) {
 		c.Backend = fb
-		c.LeaseTTL, c.RenewEvery = 600*time.Millisecond, 100*time.Millisecond
+		// The lease outlives several missed renewals so a loaded machine does not expire it.
+		c.LeaseTTL, c.RenewEvery = 1500*time.Millisecond, 100*time.Millisecond
 		inner := c.Executor
 		c.Executor = funcExec(func(ctx context.Context, rt string, req evaluation.CandidateRequest) (evaluation.Result, error) {
-			time.Sleep(1500 * time.Millisecond)
+			time.Sleep(3 * time.Second)
 			return inner.Execute(ctx, rt, req)
 		})
 	})

@@ -29,7 +29,7 @@ func do(h http.Handler, method, path, host string, body io.Reader) *httptest.Res
 
 func TestHealthzAndNoRESTRoutes(t *testing.T) {
 	cfg := testConfig(t)
-	h := Wrap(cfg, NewMux(cfg, nil))
+	h := Wrap(cfg, NewMux(cfg, nil, nil))
 	if rec := do(h, "GET", "/healthz", cfg.Host(), nil); rec.Code != 200 {
 		t.Errorf("healthz = %d", rec.Code)
 	}
@@ -40,7 +40,7 @@ func TestHealthzAndNoRESTRoutes(t *testing.T) {
 
 func TestWrongHost(t *testing.T) {
 	cfg := testConfig(t)
-	h := Wrap(cfg, NewMux(cfg, nil))
+	h := Wrap(cfg, NewMux(cfg, nil, nil))
 	if rec := do(h, "GET", "/healthz", "evil.example", nil); rec.Code != 421 {
 		t.Errorf("wrong host = %d", rec.Code)
 	}
@@ -48,7 +48,7 @@ func TestWrongHost(t *testing.T) {
 
 func TestHostMatchingNormalized(t *testing.T) {
 	cfg := testConfig(t)
-	h := Wrap(cfg, NewMux(cfg, nil))
+	h := Wrap(cfg, NewMux(cfg, nil, nil))
 	for _, host := range []string{"ODONIAN-MCP.example.ts.net", "odonian-mcp.example.ts.net:443"} {
 		if rec := do(h, "GET", "/healthz", host, nil); rec.Code != 200 {
 			t.Errorf("host %q = %d", host, rec.Code)
@@ -127,7 +127,7 @@ func TestInFlightLimit(t *testing.T) {
 }
 
 func TestNewServerTimeouts(t *testing.T) {
-	s := NewServer(testConfig(t), nil)
+	s := NewServer(testConfig(t), nil, nil)
 	if s.ReadHeaderTimeout != 5*time.Second || s.ReadTimeout != 30*time.Second || s.WriteTimeout != 60*time.Second || s.IdleTimeout != 120*time.Second || s.Addr != ":8081" {
 		t.Errorf("unexpected server %+v", s)
 	}

@@ -43,11 +43,11 @@ func NewVerifier(cfg *Config, st store.MCPCredentialStore) auth.TokenVerifier {
 }
 
 // mcpHandler serves POST /mcp: Origin is refused before the token is looked at.
-func mcpHandler(cfg *Config, st store.MCPCredentialStore) http.Handler {
+func mcpHandler(cfg *Config, st store.MCPCredentialStore, a *mcptools.Adapter) http.Handler {
 	bearer := auth.RequireBearerToken(NewVerifier(cfg, st), &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: cfg.ResourceMetadataURL(),
 	})
-	inner := bearer(mcptools.Handler())
+	inner := bearer(mcptools.Handler(a))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := r.Header["Origin"]; ok {
 			http.Error(w, "forbidden", http.StatusForbidden)

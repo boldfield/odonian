@@ -30,6 +30,7 @@ import (
 	"github.com/boldfield/odonian/internal/forge"
 	"github.com/boldfield/odonian/internal/localcommit"
 	"github.com/boldfield/odonian/internal/mcpauth"
+	"github.com/boldfield/odonian/internal/mcptools"
 	"github.com/boldfield/odonian/internal/notify"
 	"github.com/boldfield/odonian/internal/policy"
 	"github.com/boldfield/odonian/internal/prwatch"
@@ -507,7 +508,7 @@ func runServer() {
 
 	var mcpServer *http.Server
 	if mcpConfig != nil {
-		mcpServer = mcpauth.NewServer(mcpConfig, s)
+		mcpServer = mcpauth.NewServer(mcpConfig, s, mcptools.NewAdapter(apiServer.MCPHandlers(), logger))
 		log.Printf("MCP listening on %s", mcpConfig.Addr)
 		go func() {
 			if err := mcpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

@@ -81,7 +81,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		}
 	}))
 	t.Cleanup(e.gh.Close)
-	e.h = NewServer(cfg, st, WithGitHubURLs(e.gh.URL+"/authorize", e.gh.URL+"/token", e.gh.URL)).Handler
+	e.h = NewServer(cfg, st, nil, WithGitHubURLs(e.gh.URL+"/authorize", e.gh.URL+"/token", e.gh.URL)).Handler
 	return e
 }
 
