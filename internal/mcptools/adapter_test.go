@@ -318,3 +318,17 @@ func TestEventsCutBeforeTheBodyCap(t *testing.T) {
 		t.Errorf("note not cut: %.40s", note)
 	}
 }
+
+func TestEventsCutWhateverTheRawSize(t *testing.T) {
+	long := strings.Repeat("x", 170000)
+	var events []map[string]any
+	for i := 60; i > 0; i-- {
+		events = append(events, map[string]any{"id": strconv.Itoa(i), "note": long})
+	}
+	a := eventsAdapter(events)
+	got := callTool(t, a, "get_task_events", `{"task_id":"t"}`).Result.StructuredContent
+	ev, ok := got["events"].([]any)
+	if !ok || got["truncated"] != nil || len(ev) != 50 || got["has_more"] != true {
+		t.Fatalf("result: truncated=%v events=%d has_more=%v", got["truncated"], len(ev), got["has_more"])
+	}
+}
