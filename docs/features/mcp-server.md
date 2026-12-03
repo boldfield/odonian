@@ -1,6 +1,6 @@
 # MCP server for operator sessions
 
-> Status: design, revised 2026-12-01 after an external design review. Nothing is built.
+> Status: implemented. Deployment and the check with real Claude clients are pending. Design revised 2026-12-01 after an external design review.
 
 ## Goal
 
