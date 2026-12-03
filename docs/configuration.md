@@ -208,6 +208,31 @@ Unblocking (`blocked → ready`) clears the assignee and lease but does not yet 
 round, so one more rejection re-trips the breaker. Resetting it is specced in
 [`docs/specs/2026-08-06-unblock-resets-review-round.md`](./specs/2026-08-06-unblock-resets-review-round.md).
 
+### MCP server (`ODONIAN_MCP_*`)
+
+An optional remote MCP endpoint for operator sessions, on its own listener. Setup is in
+[mcp-server.md](mcp-server.md); the design is in [features/mcp-server.md](features/mcp-server.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ODONIAN_MCP_ADDR` | required for the feature | Listen address of the MCP listener, for example `:8081`. |
+| `ODONIAN_MCP_PUBLIC_URL` | required for the feature | Public origin, for example `https://odonian-mcp.example.ts.net`. Must be `https` and an origin only: no path (other than `/`), query, fragment or userinfo. It is the OAuth issuer; the MCP resource is this plus `/mcp`. |
+| `ODONIAN_MCP_GITHUB_CLIENT_ID` | required for the feature | Client id of a GitHub OAuth App used for nothing else. |
+| `ODONIAN_MCP_GITHUB_CLIENT_SECRET` | required for the feature | Its client secret. |
+| `ODONIAN_MCP_GITHUB_USER_IDS` | required for the feature | Comma-separated numeric GitHub user ids allowed in. Positive integers; at least one. |
+| `ODONIAN_MCP_CLIENTS` | required for the feature | JSON list of pre-registered clients, each with `client_id`, `name` and a non-empty `redirect_uris`. At least one client; `client_id` values must be unique and non-empty. |
+| `ODONIAN_MCP_TRUST_FORWARDED_FOR` | unset | Exactly `true` takes the caller's address, for rate limiting, from the last `X-Forwarded-For` entry. Safe only when nothing but your proxy can reach the MCP port. |
+
+The feature is off unless every required variable is set. If none is set, no MCP listener starts. If
+some are set and others are not, the server exits at startup with `invalid MCP configuration:
+MCP configuration incomplete, missing: <names>`. Other startup errors, all fatal and prefixed
+`invalid MCP configuration:`: a public URL that does not parse, is not `https`, has no host, or has a
+path other than `/`, a query, a fragment or userinfo (`user:pass@`); a user id that is not a positive
+integer, or no user id at all; `ODONIAN_MCP_CLIENTS` that is not a valid JSON list, is empty, or has an
+entry with an empty or duplicate `client_id` or no `redirect_uris`. An empty list is
+an error, never "allow everyone". At startup the server also revokes grants whose user id or client id
+is no longer configured.
+
 ## Notifier
 
 The notifier is one of the level-triggered reconcilers on the server's reconcile runner. It is a
