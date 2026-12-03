@@ -41,9 +41,12 @@ func (a *Adapter) releaseTask(ctx context.Context, _ *mcp.CallToolRequest, in ta
 // transitionTask is narrower than POST /tasks/{id}/transition: it refuses a target other than
 // ready, blocked, failed, or review from checks, and any task whose kind is not implement (review
 // and merge tasks). Whether the transition is legal from the task's state is the REST handler's
-// decision. It writes one audit line however many calls it makes.
+// decision. It writes one audit line however many calls it makes, and the read and the transition
+// share the one deadline of the tool call.
 func (a *Adapter) transitionTask(ctx context.Context, _ *mcp.CallToolRequest, in transitionTaskInput) (*mcp.CallToolResult, any, error) {
 	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
 	input := map[string]any{"id": in.TaskID, "task_id": in.TaskID, "to": in.To}
 	if in.Note != "" {
 		input["note"] = in.Note

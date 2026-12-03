@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // transitionAdapter serves GET /tasks/{id} with task and counts calls to the transition handler,
@@ -90,5 +91,25 @@ func TestTransitionReadErrorIsToolError(t *testing.T) {
 	r := callTool(t, a, "transition_task", `{"task_id":"nope","to":"blocked"}`)
 	if !r.Result.IsError || r.Result.StructuredContent["code"] != "NOT_FOUND" || calls != 0 {
 		t.Errorf("result %+v, calls %d", r, calls)
+	}
+}
+
+func TestTransitionHasOneDeadline(t *testing.T) {
+	a := NewAdapter(map[string]http.HandlerFunc{
+		"GET /tasks/{id}": func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(40 * time.Millisecond)
+			w.Write([]byte(`{"id":"t1","kind":"implement","state":"ready"}`))
+		},
+		"POST /tasks/{id}/transition": func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(40 * time.Millisecond)
+			w.Write([]byte(`{"state":"blocked"}`))
+		},
+	}, nil)
+	a.timeout = 50 * time.Millisecond
+	// Each call finishes within 50ms, but the two together do not: the read and the transition
+	// share one deadline, not one each.
+	r := callTool(t, a, "transition_task", `{"task_id":"t1","to":"blocked"}`)
+	if !r.Result.IsError || r.Result.StructuredContent["code"] != "TIMEOUT" {
+		t.Errorf("result: %+v", r)
 	}
 }

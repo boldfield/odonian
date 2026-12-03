@@ -194,6 +194,10 @@ func (a *Adapter) audit(ctx context.Context, name string, input map[string]any, 
 func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFunc, login string, input map[string]any) Result {
 	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
+	// A tool that makes more than one call may have spent its deadline before this one.
+	if ctx.Err() != nil {
+		return errorResult(http.StatusGatewayTimeout, "TIMEOUT", "the operation did not finish within "+a.timeout.String())
+	}
 
 	path := op.Pattern
 	for _, name := range op.PathValues {
