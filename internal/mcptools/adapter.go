@@ -33,6 +33,9 @@ type Operation struct {
 	PathValues []string
 	Query      []string
 	BodyFields []string
+	// Body names the input field sent as the whole JSON request body, for routes whose body is
+	// not an object.
+	Body string
 	// Actor marks a REST body that has an actor field; the adapter sets it from the token.
 	Actor bool
 }
@@ -42,6 +45,10 @@ var operations = map[string]Operation{
 	"list_projects": {Method: http.MethodGet, Pattern: "/projects", Query: []string{"limit"}},
 	"list_documents": {Method: http.MethodGet, Pattern: "/projects/{id}/documents",
 		PathValues: []string{"id"}, Query: []string{"limit"}},
+	"create_document": {Method: http.MethodPost, Pattern: "/projects/{id}/documents",
+		PathValues: []string{"id"}, BodyFields: []string{"kind", "title", "ref", "commit"}},
+	"create_tasks": {Method: http.MethodPost, Pattern: "/projects/{id}/tasks",
+		PathValues: []string{"id"}, Body: "tasks"},
 	"update_task": {Method: http.MethodPatch, Pattern: "/tasks/{id}", PathValues: []string{"id"},
 		BodyFields: []string{"review_models", "depends_on", "await_checks"}, Actor: true},
 	"set_task_priority": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/set", PathValues: []string{"id"},
@@ -166,7 +173,10 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		}
 	}
 	var body *bytes.Reader
-	if len(op.BodyFields) > 0 || op.Actor {
+	if op.Body != "" {
+		b, _ := json.Marshal(input[op.Body])
+		body = bytes.NewReader(b)
+	} else if len(op.BodyFields) > 0 || op.Actor {
 		m := map[string]any{}
 		for _, name := range op.BodyFields {
 			if v, ok := input[name]; ok {
