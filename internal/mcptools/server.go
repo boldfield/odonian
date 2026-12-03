@@ -35,6 +35,16 @@ func NewServer(a *Adapter) *mcp.Server {
 			Description: "Lists a project's documents. Returns up to limit rows and has_more when there are more.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		}, a.listDocuments)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "create_document",
+			Description: "Registers a document (a design or feature spec) in a project.",
+		}, a.createDocument)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "create_tasks",
+			Description: "Creates a batch of up to 10 tasks in one project; depends_on may name other tasks in the batch by key. " +
+				"If the response is lost the outcome is unknown: there is no idempotency key, so a blind retry can create the batch twice. " +
+				"List the document's tasks before retrying.",
+		}, a.createTasks)
 	}
 	return s
 }
