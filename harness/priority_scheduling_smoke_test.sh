@@ -426,12 +426,15 @@ api -X POST "$ODONIAN_URL/tasks/$HELD/hold" >/dev/null || die hold
 touch "$FAKE/hold.$BASE"; : > "$FAKE/starts.log"; : > "$FAKE/exits.log"
 start_agent builder haiku implement
 check "the oldest claimable task (base) is launched first and stays running" wait_expr 60 '[ "$(starts "$BASE")" = 1 ]'
-LEASE_BEFORE="$(task_json "$BASE" | jq -c '[.state,.assignee,.lease_expires_at]')"
+# The running launcher renews the lease on its own schedule, so the expiry may move between the
+# two reads; compare the owner, and require the lease to still be held.
+LEASE_BEFORE="$(task_json "$BASE" | jq -c '[.state,.assignee]')"
 expect_eq "Front on the held task counts in-flight u3 (1002) in the queue maximum" "1003/1002" "$(front "$HELD" | change_of)"
 expect_eq "Front on the dependency-blocked task counts the held one" "1004/1003" "$(front "$DEP" | change_of)"
 expect_eq "Front on a younger claimable task (lo2)" "1005/1004" "$(front "$LO2" | change_of)"
 expect_eq "Front on the live, running task itself" "1006/1005" "$(front "$BASE" | change_of)"
-expect_eq "the running task's state, assignee and lease are unchanged by repriorizing it" "$LEASE_BEFORE" "$(task_json "$BASE" | jq -c '[.state,.assignee,.lease_expires_at]')"
+expect_eq "the running task's state and assignee are unchanged by repriorizing it" "$LEASE_BEFORE" "$(task_json "$BASE" | jq -c '[.state,.assignee]')"
+check "the running task still holds its lease after repriorizing it" test "$(task_json "$BASE" | jq -r '.lease_expires_at // empty')" != ""
 check "its model process was not signalled, restarted or duplicated" bash -c '! grep -q signal "$0" && test "$(grep -c "task=$1 " "$2")" = 1' "$FAKE/exits.log" "$BASE" "$FAKE/starts.log"
 sleep 3
 expect_eq "nothing else launched while the live task was running" 1 "$(total_starts)"

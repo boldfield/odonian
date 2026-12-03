@@ -139,6 +139,27 @@ func TestAuditLineHasNoArguments(t *testing.T) {
 	}
 }
 
+func TestInvalidLimitIsAudited(t *testing.T) {
+	var buf bytes.Buffer
+	called := false
+	a := NewAdapter(map[string]http.HandlerFunc{"GET /projects/{id}/documents": func(w http.ResponseWriter, r *http.Request) {
+		called = true
+	}}, slog.New(slog.NewTextHandler(&buf, nil)))
+	r := callTool(t, a, "list_documents", `{"project_id":"proj-1","limit":201}`)
+	if !r.Result.IsError || r.Result.StructuredContent["code"] != "INVALID_LIMIT" || called {
+		t.Errorf("result: %+v called=%v", r, called)
+	}
+	line := buf.String()
+	for _, want := range []string{"login=octo", "github_id=42", "tool=list_documents", "project_id=proj-1", "status=400", "duration_ms="} {
+		if !strings.Contains(line, want) {
+			t.Errorf("audit line missing %q: %s", want, line)
+		}
+	}
+	if strings.Contains(line, "limit") || strings.Count(line, "\n") != 1 {
+		t.Errorf("audit line leaks or is not one line: %s", line)
+	}
+}
+
 func TestActorOverriddenFromToken(t *testing.T) {
 	var got map[string]any
 	a := NewAdapter(map[string]http.HandlerFunc{"POST /x/{id}": func(w http.ResponseWriter, r *http.Request) {

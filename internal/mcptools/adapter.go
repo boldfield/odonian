@@ -119,9 +119,21 @@ func (a *Adapter) Call(ctx context.Context, name string, input map[string]any) (
 
 	start := time.Now()
 	res := a.run(ctx, op, handler, login, input)
+	a.audit(ctx, name, input, res.Status, start)
+	return res, nil
+}
+
+// audit writes the one log line for a tool call: who, which tool, the project or task id, the
+// status and the duration. Never the arguments or the result.
+func (a *Adapter) audit(ctx context.Context, name string, input map[string]any, status int, start time.Time) {
+	var login, id string
+	if info := auth.TokenInfoFromContext(ctx); info != nil {
+		login, _ = info.Extra[ExtraLogin].(string)
+		id = info.UserID
+	}
 	attrs := []any{
 		slog.String("login", login),
-		slog.String("github_id", info.UserID),
+		slog.String("github_id", id),
 		slog.String("tool", name),
 	}
 	for _, key := range []string{"project_id", "task_id"} {
@@ -129,9 +141,8 @@ func (a *Adapter) Call(ctx context.Context, name string, input map[string]any) (
 			attrs = append(attrs, slog.String(key, v))
 		}
 	}
-	attrs = append(attrs, slog.Int("status", res.Status), slog.Int64("duration_ms", time.Since(start).Milliseconds()))
+	attrs = append(attrs, slog.Int("status", status), slog.Int64("duration_ms", time.Since(start).Milliseconds()))
 	a.logger.InfoContext(ctx, "mcp tool call", attrs...)
-	return res, nil
 }
 
 func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFunc, login string, input map[string]any) Result {

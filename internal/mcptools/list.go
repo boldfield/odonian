@@ -3,6 +3,7 @@ package mcptools
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -41,7 +42,9 @@ func (a *Adapter) listCall(ctx context.Context, op, key string, input map[string
 		limit = defaultListLimit
 	}
 	if limit < 1 || limit > maxListLimit {
-		return toolResult(errorResult(400, "INVALID_LIMIT", "limit must be an integer from 1 to 200")), nil, nil
+		res := errorResult(400, "INVALID_LIMIT", "limit must be an integer from 1 to 200")
+		a.audit(ctx, op, input, res.Status, time.Now())
+		return toolResult(res), nil, nil
 	}
 	input["limit"] = limit + 1
 	res, err := a.Call(ctx, op, input)
