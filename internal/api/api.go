@@ -2107,6 +2107,8 @@ func (s *Server) handleFinalizeResearchPermit(w http.ResponseWriter, r *http.Req
 // has already verified the caller. It is a fixed set; nothing else on the server is reachable.
 func (s *Server) MCPHandlers() map[string]http.HandlerFunc {
 	routes := map[string]http.HandlerFunc{
+		"POST /projects/{id}/documents":   s.handleCreateDocument,
+		"POST /projects/{id}/tasks":       s.handleCreateTasks,
 		"GET /projects":                   s.handleListProjects,
 		"GET /projects/{id}/documents":    s.handleListDocuments,
 		"GET /tasks/{id}":                 s.handleGetTask,

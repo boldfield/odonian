@@ -57,6 +57,18 @@ func NewServer(a *Adapter) *mcp.Server {
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)},
 		}, a.transitionTask)
 		mcp.AddTool(s, &mcp.Tool{
+			Name:        "create_document",
+			Description: "Registers a document (a design or feature spec) in a project.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
+		}, a.createDocument)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "create_tasks",
+			Description: "Creates a batch of up to 10 tasks in one project; depends_on may name other tasks in the batch by key. " +
+				"If the response is lost the outcome is unknown: there is no idempotency key, so a blind retry can create the batch twice. " +
+				"List the document's tasks before retrying.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
+		}, a.createTasks)
+		mcp.AddTool(s, &mcp.Tool{
 			Name: "update_task",
 			Description: "Updates a task's review_models, depends_on and/or await_checks; at least one is required. " +
 				"Destructive: depends_on replaces all dependencies ([] clears them) and review_models retires active reviewers. " +
