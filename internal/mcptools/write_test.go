@@ -126,17 +126,28 @@ func TestPromoteChangesStateAndRecordsActor(t *testing.T) {
 func TestHoldAndRelease(t *testing.T) {
 	e := newWriteEnv(t)
 	id := e.task(t, "ready", "implement")
-	for _, tool := range []string{"hold_task", "release_task"} {
-		if isErr, v := e.call(t, tool, `{"task_id":"`+id+`"}`); isErr {
-			t.Fatalf("%s: %v", tool, v)
+	last := func() store.Event {
+		evs, err := e.st.ListEvents(context.Background(), id)
+		if err != nil || len(evs) == 0 {
+			t.Fatalf("events: %v %v", evs, err)
 		}
+		return evs[len(evs)-1]
 	}
-	task, _ := e.st.GetTask(context.Background(), id)
-	if task.Held {
-		t.Error("still held")
-	}
-	if got := e.lastActor(t, id); got != "mcp:octo" {
-		t.Errorf("actor %s", got)
+	steps := []struct {
+		tool, event string
+		held        bool
+	}{{"hold_task", "task_held", true}, {"release_task", "task_released", false}}
+	for _, step := range steps {
+		if isErr, v := e.call(t, step.tool, `{"task_id":"`+id+`"}`); isErr {
+			t.Fatalf("%s: %v", step.tool, v)
+		}
+		task, _ := e.st.GetTask(context.Background(), id)
+		if task.Held != step.held {
+			t.Errorf("%s: held = %v, want %v", step.tool, task.Held, step.held)
+		}
+		if ev := last(); ev.Kind != step.event || ev.Actor != "mcp:octo" {
+			t.Errorf("%s: last event %s by %s", step.tool, ev.Kind, ev.Actor)
+		}
 	}
 }
 

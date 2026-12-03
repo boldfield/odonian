@@ -53,6 +53,24 @@ func NewServer(a *Adapter) *mcp.Server {
 				"It cannot move a task to done, approved or in_progress, and refuses review and merge tasks.",
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)},
 		}, a.transitionTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "update_task",
+			Description: "Updates a task's review_models, depends_on and/or await_checks; at least one is required. " +
+				"Destructive: depends_on replaces all dependencies ([] clears them) and review_models retires active reviewers. " +
+				"A field left out is unchanged.",
+			InputSchema: updateTaskSchema,
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)},
+		}, a.updateTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "set_task_priority",
+			Description: "Sets a task's manual priority (1 to 1000). action_key is yours to choose; reuse the same action_key " +
+				"when retrying the same action, and use a new one for a new action.",
+		}, a.setTaskPriority)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "move_task_to_front",
+			Description: "Moves a task's topic to the front of the queue. action_key is yours to choose; reuse the same " +
+				"action_key when retrying the same action, and use a new one for a new action.",
+		}, a.moveTaskToFront)
 	}
 	return s
 }

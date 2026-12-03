@@ -2107,13 +2107,16 @@ func (s *Server) handleFinalizeResearchPermit(w http.ResponseWriter, r *http.Req
 // has already verified the caller. It is a fixed set; nothing else on the server is reachable.
 func (s *Server) MCPHandlers() map[string]http.HandlerFunc {
 	routes := map[string]http.HandlerFunc{
-		"GET /projects":                s.handleListProjects,
-		"GET /projects/{id}/documents": s.handleListDocuments,
-		"GET /tasks/{id}":              s.handleGetTask,
-		"POST /tasks/{id}/promote":     s.handlePromoteTask,
-		"POST /tasks/{id}/transition":  s.handleTransition,
-		"POST /tasks/{id}/hold":        s.handleHold,
-		"POST /tasks/{id}/release":     s.handleRelease,
+		"GET /projects":                   s.handleListProjects,
+		"GET /projects/{id}/documents":    s.handleListDocuments,
+		"GET /tasks/{id}":                 s.handleGetTask,
+		"POST /tasks/{id}/promote":        s.handlePromoteTask,
+		"POST /tasks/{id}/transition":     s.handleTransition,
+		"POST /tasks/{id}/hold":           s.handleHold,
+		"POST /tasks/{id}/release":        s.handleRelease,
+		"PATCH /tasks/{id}":               s.handleUpdateTask,
+		"POST /tasks/{id}/priority/set":   s.handleSetPriority,
+		"POST /tasks/{id}/priority/front": s.handleMoveToFront,
 	}
 	for pattern, h := range routes {
 		routes[pattern] = s.latencyLoggingWrapper(pattern, h)
