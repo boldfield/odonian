@@ -2109,6 +2109,11 @@ func (s *Server) MCPHandlers() map[string]http.HandlerFunc {
 	routes := map[string]http.HandlerFunc{
 		"GET /projects":                s.handleListProjects,
 		"GET /projects/{id}/documents": s.handleListDocuments,
+		"GET /tasks/{id}":              s.handleGetTask,
+		"POST /tasks/{id}/promote":     s.handlePromoteTask,
+		"POST /tasks/{id}/transition":  s.handleTransition,
+		"POST /tasks/{id}/hold":        s.handleHold,
+		"POST /tasks/{id}/release":     s.handleRelease,
 	}
 	for pattern, h := range routes {
 		routes[pattern] = s.latencyLoggingWrapper(pattern, h)

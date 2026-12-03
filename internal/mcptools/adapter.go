@@ -42,6 +42,13 @@ var operations = map[string]Operation{
 	"list_projects": {Method: http.MethodGet, Pattern: "/projects", Query: []string{"limit"}},
 	"list_documents": {Method: http.MethodGet, Pattern: "/projects/{id}/documents",
 		PathValues: []string{"id"}, Query: []string{"limit"}},
+	// get_task is not a tool: transition_task reads the task with it before deciding.
+	"get_task":     {Method: http.MethodGet, Pattern: "/tasks/{id}", PathValues: []string{"id"}},
+	"promote_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/promote", PathValues: []string{"id"}, Actor: true},
+	"hold_task":    {Method: http.MethodPost, Pattern: "/tasks/{id}/hold", PathValues: []string{"id"}, Actor: true},
+	"release_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/release", PathValues: []string{"id"}, Actor: true},
+	"transition_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/transition",
+		PathValues: []string{"id"}, BodyFields: []string{"to", "note"}, Actor: true},
 }
 
 // Adapter calls REST handlers in process on behalf of tool calls.

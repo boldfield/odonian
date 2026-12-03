@@ -35,6 +35,24 @@ func NewServer(a *Adapter) *mcp.Server {
 			Description: "Lists a project's documents. Returns up to limit rows and has_more when there are more.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		}, a.listDocuments)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "promote_task",
+			Description: "Moves a task from backlog to ready.",
+		}, a.taskCall("promote_task"))
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "hold_task",
+			Description: "Holds a task so it is not picked up or aggregated.",
+		}, a.taskCall("hold_task"))
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "release_task",
+			Description: "Releases a held task. Releasing a held task can trigger review aggregation.",
+		}, a.taskCall("release_task"))
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "transition_task",
+			Description: "Moves an ordinary work task to ready, blocked or failed, or to review when it is in checks. " +
+				"It cannot move a task to done, approved or in_progress, and refuses review and merge tasks.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)},
+		}, a.transitionTask)
 	}
 	return s
 }
@@ -65,3 +83,5 @@ func whoami(ctx context.Context, _ *mcp.CallToolRequest, _ whoamiInput) (*mcp.Ca
 	login, _ := info.Extra[ExtraLogin].(string)
 	return nil, whoamiOutput{Login: login, ID: id}, nil
 }
+
+func boolPtr(b bool) *bool { return &b }
