@@ -62,11 +62,13 @@ func NewServer(a *Adapter) *mcp.Server {
 			Name: "set_task_priority",
 			Description: "Sets a task's manual priority (1 to 1000). action_key is yours to choose; reuse the same action_key " +
 				"when retrying the same action, and use a new one for a new action.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.setTaskPriority)
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "move_task_to_front",
 			Description: "Moves a task's topic to the front of the queue. action_key is yours to choose; reuse the same " +
 				"action_key when retrying the same action, and use a new one for a new action.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.moveTaskToFront)
 	}
 	return s
