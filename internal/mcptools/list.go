@@ -75,21 +75,27 @@ func cutUTF8(s string, n int) string {
 
 // listCall resolves the limit, asks REST for one row more, and shapes the list result.
 func (a *Adapter) listCall(ctx context.Context, op, key string, input map[string]any, limit int) (*mcp.CallToolResult, any, error) {
+	res, err := a.listCallResult(ctx, op, key, input, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return toolResult(res), nil, nil
+}
+
+// listCallResult is listCall before the result is converted to MCP form.
+func (a *Adapter) listCallResult(ctx context.Context, op, key string, input map[string]any, limit int) (Result, error) {
 	if limit == 0 {
 		limit = defaultListLimit
 	}
 	if limit < 1 || limit > maxListLimit {
 		res := errorResult(400, "INVALID_LIMIT", "limit must be an integer from 1 to 200")
 		a.audit(ctx, op, input, res.Status, time.Now())
-		return toolResult(res), nil, nil
+		return res, nil
 	}
 	input["limit"] = limit + 1
 	res, err := a.Call(ctx, op, input)
-	if err != nil {
-		return nil, nil, err
-	}
-	if res.IsError || res.Truncated {
-		return toolResult(res), nil, nil
+	if err != nil || res.IsError || res.Truncated {
+		return res, err
 	}
 	rows, _ := res.Value.([]any)
 	hasMore := len(rows) > limit
@@ -100,7 +106,7 @@ func (a *Adapter) listCall(ctx context.Context, op, key string, input map[string
 		rows = []any{}
 	}
 	res.Value = map[string]any{key: rows, "has_more": hasMore}
-	return toolResult(res), nil, nil
+	return res, nil
 }
 
 func (a *Adapter) listProjects(ctx context.Context, _ *mcp.CallToolRequest, in listProjectsInput) (*mcp.CallToolResult, any, error) {

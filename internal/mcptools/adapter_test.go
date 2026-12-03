@@ -220,3 +220,81 @@ func tokenContext(t *testing.T, id, login string) context.Context {
 	}
 	return ctx
 }
+
+func TestListTasksRequestsSummariesAndRequiresState(t *testing.T) {
+	var q map[string][]string
+	called := 0
+	a := NewAdapter(map[string]http.HandlerFunc{"GET /projects/{id}/tasks": func(w http.ResponseWriter, r *http.Request) {
+		called++
+		q = r.URL.Query()
+		w.Write([]byte(`[{"id":"t1"},{"id":"t2"},{"id":"t3"}]`))
+	}}, nil)
+	r := callTool(t, a, "list_tasks", `{"project_id":"p","state":"ready","kind":"implement","limit":2}`)
+	got := r.Result.StructuredContent
+	if got["has_more"] != true || len(got["tasks"].([]any)) != 2 {
+		t.Errorf("result: %v", got)
+	}
+	if q["fields"][0] != "summary" || q["state"][0] != "ready" || q["kind"][0] != "implement" || q["limit"][0] != "3" {
+		t.Errorf("query: %v", q)
+	}
+	called = 0
+	raw := callToolRaw(t, a, "list_tasks", `{"project_id":"p"}`)
+	if called != 0 || !strings.Contains(string(raw), "state") {
+		t.Errorf("missing state: called=%d %s", called, raw)
+	}
+	var e struct {
+		Error  *struct{} `json:"error"`
+		Result struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	json.Unmarshal(raw, &e)
+	if e.Error == nil && !e.Result.IsError {
+		t.Errorf("missing state is not an error: %s", raw)
+	}
+}
+
+func eventsAdapter(events []map[string]any) *Adapter {
+	return NewAdapter(map[string]http.HandlerFunc{"GET /tasks/{id}/events": func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if r.URL.Query().Get("order") != "desc" {
+			w.WriteHeader(400)
+			return
+		}
+		json.NewEncoder(w).Encode(events[:min(n, len(events))])
+	}}, nil)
+}
+
+func TestEventsNewestFirstAndHasMore(t *testing.T) {
+	a := eventsAdapter([]map[string]any{{"id": "3"}, {"id": "2"}, {"id": "1"}})
+	for limit, want := range map[int]bool{2: true, 3: false} {
+		got := callTool(t, a, "get_task_events", `{"task_id":"t","limit":`+strconv.Itoa(limit)+`}`).Result.StructuredContent
+		ev := got["events"].([]any)
+		if got["has_more"] != want || len(ev) != min(limit, 3) || ev[0].(map[string]any)["id"] != "3" {
+			t.Errorf("limit %d: %v", limit, got)
+		}
+	}
+}
+
+func TestEventTextIsCutOnCharacters(t *testing.T) {
+	long := strings.Repeat("é", 2500)
+	a := eventsAdapter([]map[string]any{{
+		"id": "1", "note": long, "findings": []string{long}, "disputes": []string{"short"},
+	}})
+	ev := callTool(t, a, "get_task_events", `{"task_id":"t"}`).Result.StructuredContent["events"].([]any)[0].(map[string]any)
+	note := ev["note"].(string)
+	if !strings.HasPrefix(note, strings.Repeat("é", 2000)+"…") || strings.Contains(note[:4000], "�") ||
+		!strings.Contains(note, "500 more characters") || strings.Count(note, "é") != 2000 {
+		t.Errorf("note not cut cleanly: %.80s len=%d", note, len(note))
+	}
+	if f, ok := ev["findings"].(string); !ok || !strings.Contains(f, "more characters") {
+		t.Errorf("findings: %v", ev["findings"])
+	}
+	if d, ok := ev["disputes"].([]any); !ok || d[0] != "short" {
+		t.Errorf("short disputes changed: %v", ev["disputes"])
+	}
+	full := callTool(t, a, "get_task_events", `{"task_id":"t","full":true}`).Result.StructuredContent["events"].([]any)[0].(map[string]any)
+	if full["note"] != long {
+		t.Errorf("full note was changed")
+	}
+}

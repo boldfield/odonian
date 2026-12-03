@@ -35,6 +35,21 @@ func NewServer(a *Adapter) *mcp.Server {
 			Description: "Lists a project's documents. Returns up to limit rows and has_more when there are more.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		}, a.listDocuments)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "list_tasks",
+			Description: "Lists a project's tasks in one state, as summaries without spec bodies. Returns up to limit rows (default 50, maximum 200) and has_more when there are more.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.listTasks)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "get_task",
+			Description: "Returns one task in full, including its spec, dependencies and links.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.getTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "get_task_events",
+			Description: "Lists a task's events, newest first. Returns up to limit rows (default 50, maximum 200) and has_more when there are more. Notes, findings and disputes are cut to 2000 characters each, with a marker, unless full is true.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		}, a.getTaskEvents)
 	}
 	return s
 }

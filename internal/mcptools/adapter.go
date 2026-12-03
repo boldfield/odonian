@@ -42,6 +42,10 @@ var operations = map[string]Operation{
 	"list_projects": {Method: http.MethodGet, Pattern: "/projects", Query: []string{"limit"}},
 	"list_documents": {Method: http.MethodGet, Pattern: "/projects/{id}/documents",
 		PathValues: []string{"id"}, Query: []string{"limit"}},
+	"list_tasks": {Method: http.MethodGet, Pattern: "/projects/{id}/tasks", PathValues: []string{"id"},
+		Query: []string{"state", "kind", "model", "assignee", "include_archived", "include_superseded", "limit", "fields"}},
+	"get_task":        {Method: http.MethodGet, Pattern: "/tasks/{id}", PathValues: []string{"id"}},
+	"get_task_events": {Method: http.MethodGet, Pattern: "/tasks/{id}/events", PathValues: []string{"id"}, Query: []string{"limit", "order"}},
 }
 
 // Adapter calls REST handlers in process on behalf of tool calls.
