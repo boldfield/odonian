@@ -38,14 +38,17 @@ func NewServer(a *Adapter) *mcp.Server {
 		mcp.AddTool(s, &mcp.Tool{
 			Name:        "promote_task",
 			Description: "Moves a task from backlog to ready.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.taskCall("promote_task"))
 		mcp.AddTool(s, &mcp.Tool{
 			Name:        "hold_task",
 			Description: "Holds a task so it is not picked up or aggregated.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.taskCall("hold_task"))
 		mcp.AddTool(s, &mcp.Tool{
 			Name:        "release_task",
 			Description: "Releases a held task. Releasing a held task can trigger review aggregation.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.taskCall("release_task"))
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "transition_task",
@@ -65,11 +68,13 @@ func NewServer(a *Adapter) *mcp.Server {
 			Name: "set_task_priority",
 			Description: "Sets a task's manual priority (1 to 1000). action_key is yours to choose; reuse the same action_key " +
 				"when retrying the same action, and use a new one for a new action.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.setTaskPriority)
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "move_task_to_front",
 			Description: "Moves a task's topic to the front of the queue. action_key is yours to choose; reuse the same " +
 				"action_key when retrying the same action, and use a new one for a new action.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
 		}, a.moveTaskToFront)
 	}
 	return s
