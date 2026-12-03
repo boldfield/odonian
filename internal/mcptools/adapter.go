@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// maxResultBytes is the largest REST response body a tool returns whole.
+	// maxResultBytes bounds a tool result: the REST body kept, and the encoded MCP result.
 	maxResultBytes = 256 * 1024
 	// callTimeout is the deadline for one tool call.
 	callTimeout = 30 * time.Second

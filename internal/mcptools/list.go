@@ -3,7 +3,9 @@ package mcptools
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -22,18 +24,53 @@ type listDocumentsInput struct {
 	Limit     int    `json:"limit,omitempty" jsonschema:"maximum rows to return, 1 to 200 (default 100)"`
 }
 
-// toolResult converts an adapter result to the MCP result with structured content.
+// toolResult converts an adapter result to the MCP result with structured content. The encoded
+// result, which carries the value twice (as text and as structured content), is kept within
+// maxResultBytes: anything larger is cut off and marked truncated.
 func toolResult(res Result) *mcp.CallToolResult {
-	structured := res.Value
+	var partial string
 	if res.Truncated {
-		structured = map[string]any{"truncated": true, "partial": res.Value.(map[string]any)["partial"]}
+		partial = res.Value.(map[string]any)["partial"].(string)
+	} else {
+		r := buildResult(res.Value, res.IsError)
+		if encodedSize(r) <= maxResultBytes {
+			return r
+		}
+		b, _ := json.Marshal(res.Value)
+		partial = string(b)
 	}
+	truncated := func(n int) *mcp.CallToolResult {
+		return buildResult(map[string]any{"truncated": true, "partial": cutUTF8(partial, n)}, res.IsError)
+	}
+	// Find the longest prefix of partial whose encoded result fits; JSON escaping makes the
+	// encoded size depend on the content, so measure rather than estimate.
+	n := sort.Search(len(partial)+1, func(n int) bool { return encodedSize(truncated(n)) > maxResultBytes }) - 1
+	return truncated(max(n, 0))
+}
+
+func buildResult(structured any, isError bool) *mcp.CallToolResult {
 	text, _ := json.Marshal(structured)
 	return &mcp.CallToolResult{
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(text)}},
 		StructuredContent: structured,
-		IsError:           res.IsError,
+		IsError:           isError,
 	}
+}
+
+func encodedSize(r *mcp.CallToolResult) int {
+	b, _ := json.Marshal(r)
+	return len(b)
+}
+
+// cutUTF8 returns at most the first n bytes of s, not splitting a character.
+func cutUTF8(s string, n int) string {
+	if n >= len(s) {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // listCall resolves the limit, asks REST for one row more, and shapes the list result.

@@ -25,6 +25,17 @@ type toolResp struct {
 // callTool drives a tool over the MCP handler with a verified token for login "octo", id 42.
 func callTool(t *testing.T, a *Adapter, name, args string) toolResp {
 	t.Helper()
+	raw := callToolRaw(t, a, name, args)
+	var r toolResp
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	return r
+}
+
+// callToolRaw is callTool returning the JSON-RPC response body undecoded.
+func callToolRaw(t *testing.T, a *Adapter, name, args string) []byte {
+	t.Helper()
 	verify := func(context.Context, string, *http.Request) (*auth.TokenInfo, error) {
 		return &auth.TokenInfo{UserID: "42", Expiration: time.Now().Add(time.Hour),
 			Extra: map[string]any{ExtraLogin: "octo"}}, nil
@@ -40,11 +51,7 @@ func callTool(t *testing.T, a *Adapter, name, args string) toolResp {
 	if rec.Code != 200 {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	var r toolResp
-	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
-		t.Fatalf("decode %s: %v", rec.Body, err)
-	}
-	return r
+	return rec.Body.Bytes()
 }
 
 func projectsAdapter(h http.HandlerFunc, logger *slog.Logger) *Adapter {
@@ -101,13 +108,31 @@ func TestUnknownOperationCannotBeInvoked(t *testing.T) {
 }
 
 func TestOversizedResultIsTruncated(t *testing.T) {
-	a := projectsAdapter(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`["` + strings.Repeat("x", 300*1024) + `"]`))
-	}, nil)
-	r := callTool(t, a, "list_projects", `{}`)
-	sc := r.Result.StructuredContent
-	if sc["truncated"] != true || len(sc["partial"].(string)) != maxResultBytes {
-		t.Errorf("truncated=%v partial=%d", sc["truncated"], len(sc["partial"].(string)))
+	// Bodies over the limit, one under it that doubles past it as text plus structured content,
+	// and one whose JSON escaping inflates the encoded size.
+	for name, body := range map[string]string{
+		"over":    `["` + strings.Repeat("x", 300*1024) + `"]`,
+		"doubled": `["` + strings.Repeat("x", 200*1024) + `"]`,
+		"escaped": `["` + strings.Repeat(`\"<>`, 60*1024) + `"]`,
+	} {
+		a := projectsAdapter(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }, nil)
+		raw := callToolRaw(t, a, "list_projects", `{}`)
+		var r struct {
+			Result json.RawMessage `json:"result"`
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			t.Fatalf("%s: decode: %v", name, err)
+		}
+		if len(r.Result) > maxResultBytes {
+			t.Errorf("%s: encoded result is %d bytes, over %d", name, len(r.Result), maxResultBytes)
+		}
+		var tr toolResp
+		json.Unmarshal(raw, &tr)
+		sc := tr.Result.StructuredContent
+		partial, _ := sc["partial"].(string)
+		if sc["truncated"] != true || len(partial) < 64*1024 {
+			t.Errorf("%s: truncated=%v partial=%d", name, sc["truncated"], len(partial))
+		}
 	}
 }
 
