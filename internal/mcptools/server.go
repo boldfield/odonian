@@ -56,6 +56,29 @@ func NewServer(a *Adapter) *mcp.Server {
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)},
 		}, a.updateTask)
 		mcp.AddTool(s, &mcp.Tool{
+			Name:        "promote_task",
+			Description: "Promotes a task from backlog to ready.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
+		}, a.promoteTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "transition_task",
+			Description: "Moves a work task to ready, blocked or failed, or from checks to review (bypassing the checks gate, " +
+				"which creates its review tasks). Other targets, and review and merge tasks, are refused. " +
+				"Whether the move is legal from the task's current state is decided by the server.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)},
+		}, a.transitionTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        "hold_task",
+			Description: "Holds a task: pins it out of automated flow until it is released.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
+		}, a.holdTask)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: "release_task",
+			Description: "Releases a held task back to automated flow. Releasing can trigger review aggregation: " +
+				"if the task is in review and all its review tasks are done, the round is aggregated, which can move the task on.",
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)},
+		}, a.releaseTask)
+		mcp.AddTool(s, &mcp.Tool{
 			Name: "set_task_priority",
 			Description: "Sets a task's manual priority (1 to 1000). action_key is yours to choose; reuse the same action_key " +
 				"when retrying the same action, and use a new one for a new action.",

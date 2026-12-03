@@ -38,6 +38,9 @@ type Operation struct {
 	Body string
 	// Actor marks a REST body that has an actor field; the adapter sets it from the token.
 	Actor bool
+	// whole keeps the response body uncut. Only for reads the adapter makes for itself, whose
+	// body is never returned to the caller.
+	whole bool
 }
 
 // operations is the fixed table. Nothing outside it can be called through the adapter.
@@ -51,6 +54,13 @@ var operations = map[string]Operation{
 		PathValues: []string{"id"}, Body: "tasks"},
 	"update_task": {Method: http.MethodPatch, Pattern: "/tasks/{id}", PathValues: []string{"id"},
 		BodyFields: []string{"review_models", "depends_on", "await_checks"}, Actor: true},
+	"promote_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/promote", PathValues: []string{"id"}, Actor: true},
+	"hold_task":    {Method: http.MethodPost, Pattern: "/tasks/{id}/hold", PathValues: []string{"id"}, Actor: true},
+	"release_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/release", PathValues: []string{"id"}, Actor: true},
+	"transition_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/transition", PathValues: []string{"id"},
+		BodyFields: []string{"to", "note"}, Actor: true},
+	// read_task is how transition_task reads a task's kind and state before transitioning it.
+	"read_task": {Method: http.MethodGet, Pattern: "/tasks/{id}", PathValues: []string{"id"}, whole: true},
 	"set_task_priority": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/set", PathValues: []string{"id"},
 		BodyFields: []string{"priority", "action_key", "reason"}, Actor: true},
 	"move_task_to_front": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/front", PathValues: []string{"id"},
@@ -88,7 +98,8 @@ type capture struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
-	cut    bool
+	// whole turns off the cap on the kept body.
+	whole bool
 }
 
 func (c *capture) Header() http.Header { return c.header }
@@ -107,7 +118,9 @@ func (c *capture) Write(p []byte) (int, error) {
 	if c.status == 0 {
 		c.status = http.StatusOK
 	}
-	if room := maxResultBytes + 1 - c.body.Len(); room > 0 {
+	if c.whole {
+		c.body.Write(p)
+	} else if room := maxResultBytes + 1 - c.body.Len(); room > 0 {
 		c.body.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
@@ -116,6 +129,18 @@ func (c *capture) Write(p []byte) (int, error) {
 // Call runs the named operation with input and returns its result. The audit line is written
 // whatever the outcome.
 func (a *Adapter) Call(ctx context.Context, name string, input map[string]any) (Result, error) {
+	start := time.Now()
+	res, err := a.call(ctx, name, input)
+	if err != nil {
+		return Result{}, err
+	}
+	a.audit(ctx, name, input, res.Status, start)
+	return res, nil
+}
+
+// call runs the named operation without writing the audit line, for a tool that makes more than
+// one call and audits once.
+func (a *Adapter) call(ctx context.Context, name string, input map[string]any) (Result, error) {
 	op, ok := operations[name]
 	if !ok {
 		return Result{}, fmt.Errorf("unknown operation %q", name)
@@ -129,11 +154,7 @@ func (a *Adapter) Call(ctx context.Context, name string, input map[string]any) (
 		return Result{}, fmt.Errorf("not signed in")
 	}
 	login, _ := info.Extra[ExtraLogin].(string)
-
-	start := time.Now()
-	res := a.run(ctx, op, handler, login, input)
-	a.audit(ctx, name, input, res.Status, start)
-	return res, nil
+	return a.run(ctx, op, handler, login, input), nil
 }
 
 // audit writes the one log line for a tool call: who, which tool, the project or task id, the
@@ -211,7 +232,7 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		req.SetPathValue(name, fmt.Sprint(input[name]))
 	}
 
-	w := &capture{header: http.Header{}}
+	w := &capture{header: http.Header{}, whole: op.whole}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -238,7 +259,7 @@ func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFun
 		status = http.StatusOK
 	}
 	raw := w.body.Bytes()
-	truncated := len(raw) > maxResultBytes
+	truncated := !op.whole && len(raw) > maxResultBytes
 	if truncated {
 		raw = raw[:maxResultBytes]
 	}
