@@ -14,6 +14,9 @@ Two things are central in v0.2.0:
   `opus`) that claim those review tasks and return a verdict. Most of this runbook is the implement
   loop; the **Review tasks** section covers the reviewer loop.
 
+> An MCP endpoint also exists for operator sessions (Claude, Claude Code). Fleet agents do not use
+> it; keep using the CLI and REST API described here. See [docs/mcp-server.md](docs/mcp-server.md).
+
 ## Configuration
 
 From the environment:

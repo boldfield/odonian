@@ -1,0 +1,185 @@
+# MCP server: operator guide
+
+The `odonian` server can serve a remote MCP endpoint for operator sessions (Claude, Claude Code).
+This page is the setup and reference guide. The design, and the reasons for it, are in
+[features/mcp-server.md](features/mcp-server.md). Fleet agents do not use this endpoint.
+
+The endpoint is a separate listener with its own mux. It serves no REST route, and the REST
+listener serves no MCP or OAuth route. `/mcp` rejects `ODONIAN_TOKEN`; the REST API rejects OAuth
+access tokens.
+
+## What you need
+
+- A public `https` origin whose port 443 reaches the MCP listener (`ODONIAN_MCP_ADDR`).
+  See [Public route](#public-route).
+- A GitHub OAuth App used for nothing else.
+- The numeric GitHub user id of each person allowed in.
+- A client id you choose for each Claude client.
+
+The variables are in [configuration.md](configuration.md#mcp-server-odonian_mcp).
+
+## 1. Create the GitHub OAuth App
+
+In GitHub, go to Settings, Developer settings, OAuth Apps, New OAuth App.
+
+- Authorization callback URL: `<public url>/oauth/github/callback`, for example
+  `https://odonian-mcp.example.ts.net/oauth/github/callback`.
+- Create a client secret.
+
+Put the client id in `ODONIAN_MCP_GITHUB_CLIENT_ID` and the secret in
+`ODONIAN_MCP_GITHUB_CLIENT_SECRET`, in the server's secret store. Use the app only for this
+endpoint. The server asks GitHub for no scopes and refuses the sign-in if GitHub reports any
+granted scope on the token. It reads the signed-in user's id and login, then discards the GitHub
+token.
+
+## 2. Find a numeric GitHub user id
+
+The allowlist holds numeric ids, not logins, because a login can be renamed and registered by
+someone else. To read an id:
+
+```
+curl -s https://api.github.com/users/<login>
+```
+
+and take the `id` field. Put the ids, comma-separated, in `ODONIAN_MCP_GITHUB_USER_IDS`.
+
+## 3. Configure the clients
+
+`ODONIAN_MCP_CLIENTS` is a JSON list. Each entry has `client_id`, `name` and `redirect_uris`.
+Clients are public clients (no secret) that you pre-register; the server fetches nothing. You
+choose each `client_id`, and enter the same value in the Claude client.
+
+A `redirect_uri` in a request must equal a configured one exactly. The exception is loopback: for a
+configured `http://localhost/...` or `http://127.0.0.1/...` URI, the port in the request is ignored.
+
+Worked example, one entry for a claude.ai connector and one for Claude Code. The ids are
+placeholders; choose your own.
+
+```json
+[
+  {
+    "client_id": "odonian-claude-ai",
+    "name": "Claude (claude.ai)",
+    "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"]
+  },
+  {
+    "client_id": "odonian-claude-code",
+    "name": "Claude Code",
+    "redirect_uris": ["http://localhost:8765/callback", "http://127.0.0.1:8765/callback"]
+  }
+]
+```
+
+claude.ai's callback is `https://claude.ai/api/mcp/auth_callback`. Claude Code uses a loopback
+redirect, `http://localhost:PORT/callback` or `http://127.0.0.1:PORT/callback`.
+
+Full set of variables, for example:
+
+```bash
+export ODONIAN_MCP_ADDR=:8081
+export ODONIAN_MCP_PUBLIC_URL=https://odonian-mcp.example.ts.net
+export ODONIAN_MCP_GITHUB_CLIENT_ID=<github oauth app client id>
+export ODONIAN_MCP_GITHUB_CLIENT_SECRET=<github oauth app client secret>
+export ODONIAN_MCP_GITHUB_USER_IDS=<numeric id>,<numeric id>
+export ODONIAN_MCP_CLIENTS='[{"client_id":"odonian-claude-ai","name":"Claude (claude.ai)","redirect_uris":["https://claude.ai/api/mcp/auth_callback"]}]'
+```
+
+## 4. Add the connector
+
+In Claude (claude.ai, desktop or mobile), add a custom connector with the URL
+`<public url>/mcp` and, in its advanced settings, the client id configured for it. You are sent to
+GitHub to sign in, and back.
+
+In Claude Code:
+
+```
+claude mcp add --transport http --client-id <client id> --callback-port <port> odonian <public url>/mcp
+```
+
+The port must be the one in the configured loopback redirect URI. Then complete sign-in from
+`/mcp` in Claude Code.
+
+Sign-in shows a consent page naming the client and the redirect host. Approve it, then sign in with
+GitHub. A GitHub account whose id is not allowlisted is shown a refusal page.
+
+## 5. Check the connection
+
+Call the `whoami` tool from each client. It returns the signed-in GitHub login and numeric id.
+Call it again after an hour to confirm refresh works (access tokens last 1 hour).
+
+## Sign-in lifetime
+
+Each sign-in creates a grant. A grant ends 30 days after it was created, however often it is
+refreshed; then you sign in with GitHub again. Access tokens last 1 hour. Refresh tokens are single
+use: reusing one revokes the grant, so if a refresh response is lost and the client retries with the
+old token, sign in again.
+
+## Listing and revoking grants
+
+```
+odonian mcp grants list
+odonian mcp grants revoke <grant id>
+```
+
+These use `ODONIAN_URL` and `ODONIAN_TOKEN`, and call `GET /mcp/grants` and
+`DELETE /mcp/grants/{id}` on the REST API. The list shows the grant id, GitHub login and id, client,
+created time, last refresh, expiry and revoked time; never a token. Revoking ends all the grant's
+tokens at once. `--json` prints JSON.
+
+## What removing a user or client does
+
+At startup the server revokes every grant whose GitHub user id is no longer in
+`ODONIAN_MCP_GITHUB_USER_IDS` or whose client id is no longer in `ODONIAN_MCP_CLIENTS` (reason
+`no longer configured`) and logs how many. Adding the id back later does not bring those grants
+back; the person signs in again. The configuration is read once at startup, so a removal
+takes effect at the next restart.
+
+## Public route
+
+- `ODONIAN_MCP_PUBLIC_URL` must be `https` and only an origin, with no path, query or fragment.
+  The issuer, the resource URL (`<public url>/mcp`), callback URLs and cookie attributes come only
+  from it. Requests whose `Host` is not its host get `421`.
+- The route must send `/` to the MCP port unchanged. Do not route by path prefix: the discovery and
+  OAuth paths must arrive unchanged.
+- The route must be reachable from the public internet on port 443: claude.ai connects from
+  Anthropic's network. Claude Code connects from your machine.
+- Point the route at the MCP port only, never at the REST port.
+- TLS may end at the proxy; the hop to the server is plain HTTP.
+- Set `ODONIAN_MCP_TRUST_FORWARDED_FOR=true` only when nothing but your proxy can reach the MCP
+  port; otherwise a caller can choose the address it is rate limited under.
+- Listener limits, for every route: read-header timeout 5 s, read timeout 30 s, write timeout 60 s,
+  idle timeout 120 s, request bodies capped at 1 MB, at most 16 requests in flight (`503` beyond
+  that). `/oauth/authorize` and `/oauth/token` also allow 30 requests per minute per address
+  (`429` with `Retry-After`).
+- A request to `/mcp` that carries an `Origin` header gets `403`.
+
+Routes served on the MCP listener: `GET /healthz`, `GET /.well-known/oauth-protected-resource`,
+`GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-authorization-server`,
+`GET` and `POST /oauth/authorize`, `GET /oauth/github/callback`, `POST /oauth/token` and
+`POST /mcp`.
+
+## Tool reference
+
+These are the tools the server registers. Each call has a 30 s deadline, and a result over 256 KB
+is cut off and marked `truncated`. A REST error comes back as a tool result with `isError: true`
+and the REST `code` and `message`. Tool input has no actor field: the actor is the signed-in
+login, recorded as `mcp:<login>`. Tool calls are logged with login, id, tool name and outcome, not
+arguments.
+
+| Tool | Inputs | Limits and notes |
+|---|---|---|
+| `whoami` | none | Read-only. Returns `login` and `id`. |
+| `list_projects` | `limit` (optional) | Read-only. `limit` 1 to 200, default 100. Returns `projects` and `has_more`. |
+| `list_documents` | `project_id`, `limit` (optional) | Read-only. `limit` 1 to 200, default 100. Returns `documents` and `has_more`. |
+| `update_task` | `task_id`; at least one of `review_models`, `depends_on`, `await_checks` | Marked destructive. A field left out is unchanged; `depends_on` replaces all dependencies and `[]` clears them; `review_models` retires active reviewers; `await_checks: false` turns it off. |
+| `set_task_priority` | `task_id`, `priority`, `action_key`, `reason` | `priority` 1 to 1000. `action_key` and `reason` are required; you choose the key and reuse it when retrying the same action. |
+| `move_task_to_front` | `task_id`, `action_key`, `reason` | `action_key` and `reason` are required; reuse the key when retrying the same action. |
+
+The design lists further tools (`list_tasks`, `get_task`, `get_task_events`, `create_document`,
+`create_tasks`, `promote_task`, `transition_task`, `hold_task`, `release_task`). They are not
+registered yet, so this reference does not describe them.
+
+## Status
+
+The server is implemented. It has not yet been deployed or checked with real Claude clients;
+treat the Claude-specific steps above as unverified until that check is done.
