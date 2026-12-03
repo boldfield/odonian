@@ -73,10 +73,11 @@ func cutUTF8(s string, n int) string {
 	return s[:n]
 }
 
-// listCall resolves the limit, asks REST for one row more, and shapes the list result.
-func (a *Adapter) listCall(ctx context.Context, op, key string, input map[string]any, limit int) (*mcp.CallToolResult, any, error) {
+// listCall resolves the limit, asks REST for one row more, and shapes the list result. A
+// non-nil row function is applied to each returned row.
+func (a *Adapter) listCall(ctx context.Context, op, key string, input map[string]any, limit, defaultLimit int, row func(any) any) (*mcp.CallToolResult, any, error) {
 	if limit == 0 {
-		limit = defaultListLimit
+		limit = defaultLimit
 	}
 	if limit < 1 || limit > maxListLimit {
 		res := errorResult(400, "INVALID_LIMIT", "limit must be an integer from 1 to 200")
@@ -99,14 +100,19 @@ func (a *Adapter) listCall(ctx context.Context, op, key string, input map[string
 	if rows == nil {
 		rows = []any{}
 	}
+	if row != nil {
+		for i := range rows {
+			rows[i] = row(rows[i])
+		}
+	}
 	res.Value = map[string]any{key: rows, "has_more": hasMore}
 	return toolResult(res), nil, nil
 }
 
 func (a *Adapter) listProjects(ctx context.Context, _ *mcp.CallToolRequest, in listProjectsInput) (*mcp.CallToolResult, any, error) {
-	return a.listCall(ctx, "list_projects", "projects", map[string]any{}, in.Limit)
+	return a.listCall(ctx, "list_projects", "projects", map[string]any{}, in.Limit, defaultListLimit, nil)
 }
 
 func (a *Adapter) listDocuments(ctx context.Context, _ *mcp.CallToolRequest, in listDocumentsInput) (*mcp.CallToolResult, any, error) {
-	return a.listCall(ctx, "list_documents", "documents", map[string]any{"id": in.ProjectID, "project_id": in.ProjectID}, in.Limit)
+	return a.listCall(ctx, "list_documents", "documents", map[string]any{"id": in.ProjectID, "project_id": in.ProjectID}, in.Limit, defaultListLimit, nil)
 }
