@@ -65,6 +65,14 @@ var operations = map[string]Operation{
 		PathValues: []string{"id"}, Body: "tasks"},
 	"update_task": {Method: http.MethodPatch, Pattern: "/tasks/{id}", PathValues: []string{"id"},
 		BodyFields: []string{"review_models", "depends_on", "await_checks"}, Actor: true},
+	"promote_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/promote", PathValues: []string{"id"}, Actor: true},
+	"hold_task":    {Method: http.MethodPost, Pattern: "/tasks/{id}/hold", PathValues: []string{"id"}, Actor: true},
+	"release_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/release", PathValues: []string{"id"}, Actor: true},
+	"transition_task": {Method: http.MethodPost, Pattern: "/tasks/{id}/transition", PathValues: []string{"id"},
+		BodyFields: []string{"to", "note"}, Actor: true},
+	// read_task is how transition_task reads a task's kind and state before transitioning it. It
+	// is get_task without the cap: its body is never returned, and a cut body would hide the task.
+	"read_task": {Method: http.MethodGet, Pattern: "/tasks/{id}", PathValues: []string{"id"}, MaxBody: noBodyCap},
 	"set_task_priority": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/set", PathValues: []string{"id"},
 		BodyFields: []string{"priority", "action_key", "reason"}, Actor: true},
 	"move_task_to_front": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/front", PathValues: []string{"id"},
@@ -133,6 +141,18 @@ func (c *capture) Write(p []byte) (int, error) {
 // Call runs the named operation with input and returns its result. The audit line is written
 // whatever the outcome.
 func (a *Adapter) Call(ctx context.Context, name string, input map[string]any) (Result, error) {
+	start := time.Now()
+	res, err := a.call(ctx, name, input)
+	if err != nil {
+		return Result{}, err
+	}
+	a.audit(ctx, name, input, res.Status, start)
+	return res, nil
+}
+
+// call runs the named operation without writing the audit line, for a tool that makes more than
+// one call and audits once.
+func (a *Adapter) call(ctx context.Context, name string, input map[string]any) (Result, error) {
 	op, ok := operations[name]
 	if !ok {
 		return Result{}, fmt.Errorf("unknown operation %q", name)
@@ -146,11 +166,7 @@ func (a *Adapter) Call(ctx context.Context, name string, input map[string]any) (
 		return Result{}, fmt.Errorf("not signed in")
 	}
 	login, _ := info.Extra[ExtraLogin].(string)
-
-	start := time.Now()
-	res := a.run(ctx, op, handler, login, input)
-	a.audit(ctx, name, input, res.Status, start)
-	return res, nil
+	return a.run(ctx, op, handler, login, input), nil
 }
 
 // audit writes the one log line for a tool call: who, which tool, the project or task id, the
@@ -178,6 +194,10 @@ func (a *Adapter) audit(ctx context.Context, name string, input map[string]any, 
 func (a *Adapter) run(ctx context.Context, op Operation, handler http.HandlerFunc, login string, input map[string]any) Result {
 	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
+	// A tool that makes more than one call may have spent its deadline before this one.
+	if ctx.Err() != nil {
+		return errorResult(http.StatusGatewayTimeout, "TIMEOUT", "the operation did not finish within "+a.timeout.String())
+	}
 
 	path := op.Pattern
 	for _, name := range op.PathValues {

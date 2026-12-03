@@ -2115,6 +2115,10 @@ func (s *Server) MCPHandlers() map[string]http.HandlerFunc {
 		"GET /tasks/{id}":                 s.handleGetTask,
 		"GET /tasks/{id}/events":          s.handleGetTaskEvents,
 		"PATCH /tasks/{id}":               s.handleUpdateTask,
+		"POST /tasks/{id}/promote":        s.handlePromoteTask,
+		"POST /tasks/{id}/transition":     s.handleTransition,
+		"POST /tasks/{id}/hold":           s.handleHold,
+		"POST /tasks/{id}/release":        s.handleRelease,
 		"POST /tasks/{id}/priority/set":   s.handleSetPriority,
 		"POST /tasks/{id}/priority/front": s.handleMoveToFront,
 	}
