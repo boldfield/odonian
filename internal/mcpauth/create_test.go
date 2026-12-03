@@ -124,8 +124,12 @@ func TestCreateToolsMatchREST(t *testing.T) {
 	e := newCreateEnv(t)
 	pid, _ := newProjectWithDoc(t, e.st)
 
-	if isErr, out := e.tool(t, "create_document", `{"project_id":"`+pid+`","kind":"design","title":"T","ref":"docs/x.md"}`); isErr || out["id"] == "" {
+	isErr, out := e.tool(t, "create_document", `{"project_id":"`+pid+`","kind":"design","title":"T","ref":"docs/x.md","commit":"abc123"}`)
+	if isErr {
 		t.Fatalf("create_document: %v %v", isErr, out)
+	}
+	if id, ok := out["id"].(string); !ok || id == "" {
+		t.Fatalf("create_document returned no id: %v", out)
 	}
 	docs, _ := e.st.ListDocuments(context.Background(), pid, nil)
 	if len(docs) != 2 {
@@ -144,7 +148,7 @@ func TestCreateToolsMatchREST(t *testing.T) {
 		it["document_id"] = did
 	}
 	b, _ := json.Marshal(items)
-	isErr, out := e.tool(t, "create_tasks", `{"project_id":"`+pid+`","tasks":`+string(b)+`}`)
+	isErr, out = e.tool(t, "create_tasks", `{"project_id":"`+pid+`","tasks":`+string(b)+`}`)
 	if isErr || len(out["tasks"].([]any)) != 3 {
 		t.Fatalf("create_tasks: %v %v", isErr, out)
 	}
@@ -157,9 +161,23 @@ func TestCreateToolsMatchREST(t *testing.T) {
 	t.Cleanup(func() { st2.Close() })
 	api2 := &createEnv{api: api.New(st2, "static", time.Minute, 5, nil, nil, 999999, false, 500, nil)}
 	pid2, _ := newProjectWithDoc(t, st2)
-	d2, err := st2.CreateDocument(context.Background(), pid2, "design", "T", "docs/x.md", nil)
-	if err != nil {
-		t.Fatal(err)
+	if code, body := api2.rest(t, "/projects/"+pid2+"/documents", `{"kind":"design","title":"T","ref":"docs/x.md","commit":"abc123"}`); code != 201 {
+		t.Fatalf("rest create document: %d %s", code, body)
+	}
+	docs2, _ := st2.ListDocuments(context.Background(), pid2, nil)
+	var d2 store.Document
+	for _, d := range docs2 {
+		if d.Kind == "design" {
+			d2 = d
+		}
+	}
+	for _, d := range docs {
+		if d.ID != did {
+			continue
+		}
+		if d.Kind != d2.Kind || d.Title != d2.Title || d.Ref != d2.Ref || d.Commit == nil || d2.Commit == nil || *d.Commit != *d2.Commit || *d.Commit != "abc123" {
+			t.Errorf("tool document %+v differs from REST document %+v", d, d2)
+		}
 	}
 	for _, it := range items {
 		it["document_id"] = d2.ID

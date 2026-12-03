@@ -49,6 +49,12 @@ var operations = map[string]Operation{
 		PathValues: []string{"id"}, BodyFields: []string{"kind", "title", "ref", "commit"}},
 	"create_tasks": {Method: http.MethodPost, Pattern: "/projects/{id}/tasks",
 		PathValues: []string{"id"}, Body: "tasks"},
+	"update_task": {Method: http.MethodPatch, Pattern: "/tasks/{id}", PathValues: []string{"id"},
+		BodyFields: []string{"review_models", "depends_on", "await_checks"}, Actor: true},
+	"set_task_priority": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/set", PathValues: []string{"id"},
+		BodyFields: []string{"priority", "action_key", "reason"}, Actor: true},
+	"move_task_to_front": {Method: http.MethodPost, Pattern: "/tasks/{id}/priority/front", PathValues: []string{"id"},
+		BodyFields: []string{"action_key", "reason"}, Actor: true},
 }
 
 // Adapter calls REST handlers in process on behalf of tool calls.
