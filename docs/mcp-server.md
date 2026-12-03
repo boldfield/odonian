@@ -169,13 +169,15 @@ Routes served on the MCP listener: `GET /healthz`, `GET /.well-known/oauth-prote
 
 ## Tool reference
 
-These are the 11 tools the server registers (`internal/mcptools/server.go`). Each call has a 30 s
-deadline; a call that runs past it gets a `TIMEOUT` error. A result over 256 KB is cut off and
-returned as `truncated: true` with the text kept under `partial`. A REST error comes back as a tool
-result with `isError: true` and the REST error body (`code`, `message` and any details). Tool input
-has no actor field: the tools that record an actor (`update_task`, `set_task_priority`,
-`move_task_to_front`) record `mcp:<login>`. Each tool call is logged with the login, numeric id,
-tool name, project or task id, status and duration, never the arguments.
+These are the 11 tools the server registers (`internal/mcptools/server.go`). Every tool except
+`whoami` runs through the same adapter, which adds the following. Each call has a 30 s deadline; a
+call that runs past it gets a `TIMEOUT` error. A result over 256 KB is cut off and returned as
+`truncated: true` with the text kept under `partial`. A REST error comes back as a tool result with
+`isError: true` and the REST error body (`code`, `message` and any details). Tool input has no actor
+field: the tools that record an actor (`update_task`, `set_task_priority`, `move_task_to_front`)
+record `mcp:<login>`. Each call is logged with the login, numeric id, tool name, project or task id,
+status and duration, never the arguments. `whoami` is answered from the sign-in itself, without the
+adapter: it has no 30 s deadline and its calls are not logged.
 
 The list tools ask for one row more than `limit` and return `has_more: true` when there are more.
 A `limit` outside 1 to 200 is refused with `INVALID_LIMIT`.
@@ -184,7 +186,7 @@ Read tools (all marked read-only):
 
 | Tool | Inputs | Limits and notes |
 |---|---|---|
-| `whoami` | none | Returns `login` and `id`. |
+| `whoami` | none | Returns `login` and `id`. Not logged and has no 30 s deadline (see above). |
 | `list_projects` | `limit` (optional) | `limit` 1 to 200, default 100. Returns `projects` and `has_more`. |
 | `list_documents` | `project_id`, `limit` (optional) | `limit` 1 to 200, default 100. Returns `documents` and `has_more`. |
 | `list_tasks` | `project_id`, `state`; optional `kind` (`implement`, `review` or `merge`), `model`, `assignee`, `include_archived`, `include_superseded`, `limit` | `state` is required: without it the call is refused with `INVALID_STATE`. `limit` 1 to 200, default 50. Returns `tasks` as summaries, without spec bodies, and `has_more`. |
