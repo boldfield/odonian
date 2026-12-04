@@ -7199,6 +7199,75 @@ func TestExecuteUpdateReviewModelsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestExecuteUpdateAgentMerge(t *testing.T) {
+	var calls int
+	var gotBody map[string]interface{}
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotBody = nil
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status != http.StatusOK {
+			w.Write([]byte(`{"error":{"code":"INVALID_AGENT_MERGE","message":"nope"}}`))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	t.Setenv("AGENT_ID", "op")
+	run := func(args ...string) error {
+		return executeUpdate(context.Background(), server.URL, "test-token", append([]string{"task-1"}, args...))
+	}
+
+	for _, v := range []bool{true, false} {
+		calls = 0
+		if err := run("--agent-merge", fmt.Sprint(v)); err != nil {
+			t.Fatalf("--agent-merge %v: %v", v, err)
+		}
+		want := map[string]interface{}{"agent_merge": v, "actor": "op"}
+		if calls != 1 || !reflect.DeepEqual(gotBody, want) {
+			t.Errorf("--agent-merge %v: calls=%d body=%v, want %v", v, calls, gotBody, want)
+		}
+	}
+
+	calls = 0
+	if err := run("--agent-merge", "true", "--review-models", "opus,sonnet"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]interface{}{"agent_merge": true, "review_models": []interface{}{"opus", "sonnet"}, "actor": "op"}
+	if calls != 1 || !reflect.DeepEqual(gotBody, want) {
+		t.Errorf("combined: calls=%d body=%v, want %v", calls, gotBody, want)
+	}
+
+	calls = 0
+	if err := run("--review-models", "opus"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gotBody["agent_merge"]; ok || calls != 1 {
+		t.Errorf("review-models alone sent agent_merge: %v", gotBody)
+	}
+
+	calls = 0
+	for _, args := range [][]string{{"--agent-merge", "yes"}, {"--agent-merge"}, {}} {
+		if err := run(args...); err == nil {
+			t.Errorf("args %v: expected usage error", args)
+		}
+	}
+	if err := run(); err == nil || !strings.Contains(err.Error(), "--review-models") || !strings.Contains(err.Error(), "--agent-merge") {
+		t.Errorf("neither-flag error should name both flags: %v", err)
+	}
+	if calls != 0 {
+		t.Errorf("usage errors made %d requests", calls)
+	}
+
+	status = http.StatusBadRequest
+	if err := run("--agent-merge", "true"); err == nil || !strings.Contains(err.Error(), "INVALID_AGENT_MERGE") {
+		t.Errorf("server refusal not surfaced: %v", err)
+	}
+}
+
 func TestExecuteShowOperatorNotesTextOutput(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/tasks/") && !strings.Contains(r.URL.Path, "/events") {

@@ -854,7 +854,19 @@ func (c *HTTPClient) TransitionTaskWithActor(ctx context.Context, id, to string,
 // UpdateTaskReviewModels replaces a task's review_models via PATCH /tasks/{id}. A non-empty
 // actor is recorded on the review_models_changed event.
 func (c *HTTPClient) UpdateTaskReviewModels(ctx context.Context, id string, models []string, actor string) error {
-	body := map[string]interface{}{"review_models": models}
+	return c.UpdateTask(ctx, id, models, nil, actor)
+}
+
+// UpdateTask patches a task via PATCH /tasks/{id}. A nil models slice or agentMerge pointer is
+// omitted from the body; fields sent together are applied atomically by the server.
+func (c *HTTPClient) UpdateTask(ctx context.Context, id string, models []string, agentMerge *bool, actor string) error {
+	body := map[string]interface{}{}
+	if models != nil {
+		body["review_models"] = models
+	}
+	if agentMerge != nil {
+		body["agent_merge"] = *agentMerge
+	}
 	if actor != "" {
 		body["actor"] = actor
 	}

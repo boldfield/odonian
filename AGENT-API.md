@@ -707,7 +707,8 @@ curl -X PATCH -H "Authorization: Bearer $ODONIAN_TOKEN" -H 'Content-Type: applic
   retired (a claimed one's later submit is refused), missing reviewers are spawned in the same round, and
   the round aggregates over the new list. A same-model replacement keeps the retired child's research
   slot; a reviewer of a model new to the list starts with no dispute lineage.
-  CLI: `odonian update <id> --review-models a,b`. `POST /tasks/{id}/supersede` takes the same optional
+  CLI: `odonian update <id> --review-models a,b` (also `--agent-merge true|false`; both flags may be
+  combined and go in one PATCH). `POST /tasks/{id}/supersede` takes the same optional
   `review_models` for the replacement.
 - `await_checks` a boolean: sets whether the task waits for CI checks before entering review. When
   sent alone, accepted in any state. When true on a `research`-track task, `PATCH` returns
