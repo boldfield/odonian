@@ -217,7 +217,7 @@ Commands:
   unclaim                Hand a claimed task back to ready
   next                   Find and optionally claim next claimable task
   promote                Promote a task from backlog to ready
-  update                 Change a task's review models (update <id> --review-models a,b)
+  update                 Change a task's review models and/or agent_merge (update <id> [--review-models a,b] [--agent-merge true|false])
   transition             Transition a task to a new state
   merge                  Merge a pull request and transition tasks
   wt-ensure              Ensure worktree for task (local_commit mode)
@@ -1000,9 +1000,25 @@ func executeUpdate(ctx context.Context, baseURL, token string, args []string) er
 
 	taskID := args[0]
 	var reviewModels []string
+	var agentMerge *bool
 	var jsonOut bool
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
+		case "--agent-merge":
+			i++
+			if i >= len(args) {
+				return fmt.Errorf("--agent-merge requires a value (true or false)")
+			}
+			switch args[i] {
+			case "true":
+				v := true
+				agentMerge = &v
+			case "false":
+				v := false
+				agentMerge = &v
+			default:
+				return fmt.Errorf("--agent-merge must be true or false, got %q", args[i])
+			}
 		case "--review-models":
 			i++
 			if i >= len(args) {
@@ -1020,19 +1036,33 @@ func executeUpdate(ctx context.Context, baseURL, token string, args []string) er
 		}
 	}
 
-	if len(reviewModels) == 0 {
-		return fmt.Errorf("--review-models is required (comma-separated, e.g. opus,gpt-5.6-sol)")
+	if len(reviewModels) == 0 && agentMerge == nil {
+		return fmt.Errorf("--review-models (comma-separated, e.g. opus,gpt-5.6-sol) or --agent-merge (true|false) is required")
 	}
 
 	client := tuiclient.NewHTTPClient(baseURL, token)
-	if err := client.UpdateTaskReviewModels(ctx, taskID, reviewModels, os.Getenv("AGENT_ID")); err != nil {
+	if err := client.UpdateTask(ctx, taskID, reviewModels, agentMerge, os.Getenv("AGENT_ID")); err != nil {
 		return fmt.Errorf("failed to update task: %w", err)
 	}
 
 	if jsonOut {
-		return json.NewEncoder(os.Stdout).Encode(map[string]interface{}{"id": taskID, "review_models": reviewModels})
+		out := map[string]interface{}{"id": taskID}
+		if len(reviewModels) > 0 {
+			out["review_models"] = reviewModels
+		}
+		if agentMerge != nil {
+			out["agent_merge"] = *agentMerge
+		}
+		return json.NewEncoder(os.Stdout).Encode(out)
 	}
-	fmt.Printf("Updated %s: review_models = %s\n", taskID, strings.Join(reviewModels, ","))
+	var changes []string
+	if len(reviewModels) > 0 {
+		changes = append(changes, "review_models = "+strings.Join(reviewModels, ","))
+	}
+	if agentMerge != nil {
+		changes = append(changes, fmt.Sprintf("agent_merge = %t", *agentMerge))
+	}
+	fmt.Printf("Updated %s: %s\n", taskID, strings.Join(changes, ", "))
 	return nil
 }
 
