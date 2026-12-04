@@ -1314,12 +1314,12 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		sort.Strings(unsupported)
 		s.errorResponse(w, http.StatusBadRequest, "FIELD_NOT_UPDATABLE",
 			"Field(s) cannot be changed through PATCH /tasks/{id}: "+strings.Join(unsupported, ", ")+
-				" (only depends_on, review_models, and await_checks are updatable; task specs are immutable and state changes use /transition)")
+				" (only depends_on, review_models, await_checks, and agent_merge are updatable; task specs are immutable and state changes use /transition)")
 		return
 	}
 
 	// Parse every present field before writing anything, then apply them in one store
-	// transaction, so a refusal of either field leaves the task unchanged.
+	// transaction, so a refusal of any field leaves the task unchanged.
 	var deps []string
 	_, hasDeps := fields["depends_on"]
 	if hasDeps {
@@ -1364,13 +1364,28 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		}
 		awaitChecks = &val
 	}
+	var agentMerge *bool
+	if rawAgentMerge, ok := fields["agent_merge"]; ok {
+		if bytes.Equal(bytes.TrimSpace(rawAgentMerge), []byte("null")) {
+			s.errorResponse(w, http.StatusBadRequest, "INVALID_AGENT_MERGE", "agent_merge must be a boolean; null is not allowed")
+			return
+		}
+		var val bool
+		if err := json.Unmarshal(rawAgentMerge, &val); err != nil {
+			s.errorResponse(w, http.StatusBadRequest, "INVALID_AGENT_MERGE", "agent_merge must be a boolean")
+			return
+		}
+		agentMerge = &val
+	}
 
-	if hasModels || hasDeps || awaitChecks != nil {
+	if hasModels || hasDeps || awaitChecks != nil || agentMerge != nil {
 		var err error
 		if hasModels {
-			_, err = s.store.UpdateTaskReviewModelsAndDeps(r.Context(), taskID, models, deps, actor, s.maxReviewRounds, s.escalationThresholds, s.researchEscalationThresholds, s.researchRoundBudget, awaitChecks)
+			_, err = s.store.UpdateTaskReviewModelsAndDeps(r.Context(), taskID, models, deps, actor, s.maxReviewRounds, s.escalationThresholds, s.researchEscalationThresholds, s.researchRoundBudget, awaitChecks, agentMerge)
 		} else if hasDeps {
-			_, err = s.store.UpdateTaskDependsOn(r.Context(), taskID, deps, awaitChecks, actor)
+			_, err = s.store.UpdateTaskDependsOn(r.Context(), taskID, deps, awaitChecks, agentMerge, actor)
+		} else if agentMerge != nil {
+			_, err = s.store.UpdateTaskAgentMerge(r.Context(), taskID, *agentMerge, awaitChecks, actor)
 		} else if awaitChecks != nil {
 			_, err = s.store.UpdateTaskAwaitChecks(r.Context(), taskID, *awaitChecks, actor)
 		}
@@ -1412,7 +1427,7 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchableTaskFields is the set of body fields PATCH /tasks/{id} accepts.
-var patchableTaskFields = map[string]bool{"depends_on": true, "review_models": true, "actor": true, "await_checks": true}
+var patchableTaskFields = map[string]bool{"depends_on": true, "review_models": true, "actor": true, "await_checks": true, "agent_merge": true}
 
 // handleUpdateEscalation handles PATCH /tasks/{id}/escalation to update a task's escalation policy.
 func (s *Server) handleUpdateEscalation(w http.ResponseWriter, r *http.Request) {

@@ -586,7 +586,7 @@ Bulk-create tasks for a project.
 - `model` (optional): Assigned model (e.g., `haiku`, `sonnet`, `opus`); must be in the deployment allowlist if provided. If omitted or empty, uses `haiku` if allowlisted, otherwise the first allowlisted model; research uses `ODONIAN_RESEARCH_DEFAULT_MODEL` when configured.
 - `review_models` (optional): List of reviewer models for this task (e.g., `["opus", "sonnet"]`); each must be in the allowlist. Default is `["opus"]` if unset/empty. Ignored for review tasks (auto-spawned only).
 - `depends_on` (optional): Array of task IDs or keys (if using intra-batch references) that must be done before this task is claimable
-- `agent_merge` (optional, default `false`): Allow automatic completion after review; for work with a PR, spawn a non-LLM merge task.
+- `agent_merge` (optional, default `false`): Allow automatic completion after review; for work with a PR, spawn a non-LLM merge task. PATCH /tasks/{id} can change this field on an `implement` task until it is `approved` or terminal.
 - `escalate` (optional, default `true`): Allow replacement by a higher model tier after the review threshold is exceeded.
 - `await_checks` (optional, default `false`): Wait for CI checks to pass before moving to review. Allowed only on `build` and `design` tracks; `research` tasks return `400 AWAIT_CHECKS_RESEARCH` if set to true. PATCH /tasks/{id} can change this field; a task in `checks` state is not affected by the change.
 - `track` (optional, default `build`): `build`, `design`, or `research`; other values return `400 UNKNOWN_TRACK`. Omitted or empty values default to `build`. The track selects the harness prompt directory; supported delivery combinations are listed below.
@@ -1470,7 +1470,7 @@ holds the id of that review task. It is `null` on events from other sources, suc
 - `transition`: Manual state change via `/tasks/{id}/transition`. `actor` is `operator` by default.
 - `claim_released`: Agent unclaimed the task via `/tasks/{id}/unclaim`. `actor` is the agent.
 - `review_models_changed`: Reviewer list changed via `PATCH /tasks/{id}`. `actor` names the caller; `note` contains the old and new lists.
-- `task_updated`: `depends_on` or `await_checks` changed via `PATCH /tasks/{id}`. `actor` is the `actor` the request sent, or `system`; `note` contains the old and new values. Nothing is recorded when the values did not change.
+- `task_updated`: `depends_on`, `await_checks` or `agent_merge` changed via `PATCH /tasks/{id}`. `actor` is the `actor` the request sent, or `system`; `note` contains the old and new values. Nothing is recorded when the values did not change.
 - `task_held`: The task was held via `/tasks/{id}/hold`. `actor` is the `actor` the request sent, or `system`.
 - `task_released`: The task was released via `/tasks/{id}/release`. `actor` is the `actor` the request sent, or `system`.
 
@@ -1483,7 +1483,7 @@ See [event retention configuration](./configuration.md#server-odonian-server).
 #### `PATCH /tasks/{id}`
 
 Partial update of a task. Present fields are applied and absent fields are left unchanged. Only
-`depends_on`, `review_models`, and `await_checks` are updatable (`actor` is also accepted, naming who made the change in
+`depends_on`, `review_models`, `await_checks`, and `agent_merge` are updatable (`actor` is also accepted, naming who made the change in
 the event); any other field (`spec`, `title`, `state`, unknown names) returns
 `400 FIELD_NOT_UPDATABLE` naming it and changes nothing.
 
@@ -1504,7 +1504,7 @@ silently reset to the default. It is accepted on tasks that carry reviewers in `
 `approved` task (landing may be under way) or a terminal task returns `409`. Nothing changes when it is
 refused. The CLI wrapper is `odonian update <id> --review-models a,b`. A `review_models_changed` event
 records the old list, the new list and the actor. `PATCH` also accepts an optional `actor` string for
-`depends_on` and `await_checks` changes, recorded on a `task_updated` event (default `system`).
+`depends_on`, `await_checks` and `agent_merge` changes, recorded on a `task_updated` event (default `system`).
 
 When the task is in `review`, the open round is reshaped so it can finish. A review child of this round
 with no recorded verdict whose model left the list is retired (state `abandoned`, with a note naming the
@@ -1521,8 +1521,24 @@ review. It is allowed only on `build` and `design` track tasks (`research` retur
 if set to true). Omitting the field leaves the value unchanged. Changing it while the task is in `checks`
 state does not move the task. Setting it to its current value is a no-op.
 
-**Response:** `200 OK` with the updated task, including `depends_on` and `await_checks`. Errors include
-`400 INVALID_REVIEW_MODELS`, `400 INVALID_AWAIT_CHECKS`, `400 AWAIT_CHECKS_RESEARCH`, `400 SELF_DEPENDENCY`, `400 JSON_DECODE_ERROR`, `409 CYCLE_DETECTED`, and `404 NOT_FOUND`. Invalid
+`agent_merge` is a boolean choosing whether an approved task with a `pr` link waits for the human merge
+gate (`false`) or gets a server-spawned merge task (`true`). `null` or a non-boolean returns
+`400 INVALID_AGENT_MERGE`. It can be changed only on `implement` tasks (a `review` or `merge` task returns
+`400 FIELD_NOT_UPDATABLE`) and only in `backlog`, `ready`, `in_progress`, `checks`, `review` and `blocked`.
+In `approved` and in terminal states (`done`, `failed`, `superseded`, `abandoned`) the merge decision has
+already been made, so it returns `409 CONFLICT`, even when the sent value equals the stored one. Setting it
+to `true` on a research-track task whose spec opts in to continuation manifests returns
+`400 AGENT_MERGE_CONTINUATION_PARENT`, because those parents require the human `approved` → `done`
+transition; `false` is allowed. The flag is read when the review round aggregates, so a change made in
+`review` before the last verdict decides that round. Setting it to its current value is a no-op with no
+event; a change updates `updated_at` and records a `task_updated` event with the actor and the old and new
+values. When sent with `depends_on`, `review_models` or `await_checks`, every field is validated and applied
+in one transaction: a refusal of any field leaves all of them unchanged, and the other fields' state rules
+still apply.
+
+**Response:** `200 OK` with the updated task, including `depends_on`, `await_checks` and `agent_merge`. Errors include
+`400 INVALID_REVIEW_MODELS`, `400 INVALID_AWAIT_CHECKS`, `400 AWAIT_CHECKS_RESEARCH`, `400 INVALID_AGENT_MERGE`,
+`400 AGENT_MERGE_CONTINUATION_PARENT`, `400 FIELD_NOT_UPDATABLE`, `409 CONFLICT`, `400 SELF_DEPENDENCY`, `400 JSON_DECODE_ERROR`, `409 CYCLE_DETECTED`, and `404 NOT_FOUND`. Invalid
 dependency IDs, duplicates, or other storage failures currently return `500 UPDATE_ERROR`.
 
 #### `PATCH /tasks/{id}/escalation`

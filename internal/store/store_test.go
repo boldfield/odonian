@@ -9487,7 +9487,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	taskD := tasks[3]
 
 	// Test 1: Successfully update task B to depend on C
-	updatedTask, err := store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskC.ID}, nil, "")
+	updatedTask, err := store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskC.ID}, nil, nil, "")
 	if err != nil {
 		t.Errorf("UpdateTaskDependsOn should succeed for valid deps, got error: %v", err)
 	}
@@ -9505,7 +9505,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	}
 
 	// Test 2: Reject self-dependency
-	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskA.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskA.ID}, nil, nil, "")
 	if err == nil {
 		t.Error("UpdateTaskDependsOn should reject self-dependency")
 	}
@@ -9516,12 +9516,12 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 
 	// Test 3: Reject cycle creation
 	// First set A -> B
-	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskB.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, taskA.ID, []string{taskB.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set A depends on B: %v", err)
 	}
 	// Now try to make B -> A (would create cycle since A -> B -> A)
-	_, err = store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskA.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, taskB.ID, []string{taskA.ID}, nil, nil, "")
 	if err == nil {
 		t.Error("UpdateTaskDependsOn should reject cycle creation")
 	}
@@ -9531,7 +9531,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	}
 
 	// Test 4: Update to multiple dependencies
-	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{taskA.ID, taskB.ID, taskC.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{taskA.ID, taskB.ID, taskC.ID}, nil, nil, "")
 	if err != nil {
 		t.Errorf("UpdateTaskDependsOn should succeed for multiple valid deps, got error: %v", err)
 	}
@@ -9545,7 +9545,7 @@ func TestUpdateTaskDependsOn(t *testing.T) {
 	}
 
 	// Test 5: Clear dependencies (update with empty list)
-	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, taskD.ID, []string{}, nil, nil, "")
 	if err != nil {
 		t.Errorf("UpdateTaskDependsOn should succeed for empty deps, got error: %v", err)
 	}
@@ -9592,13 +9592,13 @@ func TestSupersededTask(t *testing.T) {
 	dependent := tasks[2]
 
 	// Set oldTask -> upstreamDep
-	_, err = store.UpdateTaskDependsOn(ctx, oldTask.ID, []string{upstreamDep.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, oldTask.ID, []string{upstreamDep.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set oldTask dependency: %v", err)
 	}
 
 	// Set dependent -> oldTask
-	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dependent: %v", err)
 	}
@@ -9795,7 +9795,7 @@ func TestSupersededTaskTerminalState(t *testing.T) {
 			dependent := tasks[1]
 
 			// Set dependent to depend on task
-			_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil, "")
+			_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil, nil, "")
 			if err != nil {
 				t.Fatalf("failed to set dependency: %v", err)
 			}
@@ -9864,7 +9864,7 @@ func TestSupersededTaskNonTerminal(t *testing.T) {
 	dependent := tasks[1]
 
 	// Set dependent to depend on task
-	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{task.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dependency: %v", err)
 	}
@@ -10069,7 +10069,7 @@ func TestSupersedeDependentClaimability(t *testing.T) {
 	dependent := tasks[1]
 
 	// Set dependent -> oldTask
-	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, dependent.ID, []string{oldTask.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dependency: %v", err)
 	}
@@ -10258,12 +10258,12 @@ func TestSupersededLineageTracingWithMultipleDependents(t *testing.T) {
 	dep2 := tasks[2]
 
 	// Set up dependencies
-	_, err = store.UpdateTaskDependsOn(ctx, dep1.ID, []string{oldTask.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, dep1.ID, []string{oldTask.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dep1 dependency: %v", err)
 	}
 
-	_, err = store.UpdateTaskDependsOn(ctx, dep2.ID, []string{oldTask.ID}, nil, "")
+	_, err = store.UpdateTaskDependsOn(ctx, dep2.ID, []string{oldTask.ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to set dep2 dependency: %v", err)
 	}
@@ -10557,7 +10557,7 @@ func TestEscalateRoundTrip(t *testing.T) {
 	task4ID := tasks4[0].ID
 
 	// Test UpdateTaskDependsOn preserves escalate
-	updatedTask, err := store.UpdateTaskDependsOn(ctx, task3ID, []string{task4ID}, nil, "")
+	updatedTask, err := store.UpdateTaskDependsOn(ctx, task3ID, []string{task4ID}, nil, nil, "")
 	if err != nil {
 		t.Fatalf("failed to update task dependencies: %v", err)
 	}
