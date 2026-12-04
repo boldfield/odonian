@@ -41,7 +41,7 @@ func TestOperatorUpdatesRecordActor(t *testing.T) {
 			f := newReviewModelsFixture(t, []string{"opus"})
 			other := f.otherTask(t)
 
-			if _, err := f.store.UpdateTaskDependsOn(f.ctx, f.task, []string{other}, nil, tc.actor); err != nil {
+			if _, err := f.store.UpdateTaskDependsOn(f.ctx, f.task, []string{other}, nil, nil, tc.actor); err != nil {
 				t.Fatal(err)
 			}
 			evs := f.actorEvents(t, "task_updated")
@@ -81,7 +81,7 @@ func TestReviewModelsAndDepsUpdateRecordsActorForBoth(t *testing.T) {
 	other := f.otherTask(t)
 	awaitChecks := true
 
-	if _, err := f.store.UpdateTaskReviewModelsAndDeps(f.ctx, f.task, []string{"sonnet"}, []string{other}, "mcp:bob", 5, nil, nil, testUnlimitedResearchBudget, &awaitChecks); err != nil {
+	if _, err := f.store.UpdateTaskReviewModelsAndDeps(f.ctx, f.task, []string{"sonnet"}, []string{other}, "mcp:bob", 5, nil, nil, testUnlimitedResearchBudget, &awaitChecks, nil); err != nil {
 		t.Fatal(err)
 	}
 	models := f.actorEvents(t, "review_models_changed")

@@ -226,7 +226,10 @@ transitions. `approved → done` / `approved → ready` are the merge gate.
 
 ## Agent merge (`agent_merge`)
 
-`agent_merge` is an **immutable** per-task boolean (set at creation, default `false`). When it's
+`agent_merge` is a per-task boolean (set at creation, default `false`). It can be changed with
+`PATCH /tasks/{id}` on an `implement` task until its review round aggregates — in `backlog`, `ready`,
+`in_progress`, `checks`, `review` and `blocked`, but not once the task is `approved` or terminal (see
+`PATCH` below). The value on the task when the round aggregates is the one that counts. When it's
 `true`, the **server** completes the merge once all reviewers approve — reviewers never merge:
 
 - **Parent has a `pr` link:** in the same aggregation that moves the parent to `approved`, the server
@@ -278,7 +281,7 @@ An operator can transition a task in `checks` to `blocked`, `failed`, `supersede
 - **`checks_failed`** (from reconciler, actor: `system`): The PR's head commit CI checks failed. Contains head commit SHA and failed check names and URLs. Triggers the circuit breaker as if a review round failed; the task may go to `ready`, `blocked`, or be superseded.
 - **`operator_bypass`** (from operator transition, actor: supplied caller, default `operator`): An operator bypassed the checks gate, moving the task directly from `checks` to `review`. Review tasks are created. The event's `note` field holds the operator's reason (if provided). The actor field identifies the caller who initiated the bypass.
 - **`task_held`** / **`task_released`** (from `POST /tasks/{id}/hold` and `/release`): The optional JSON body `{"actor": "..."}` names who held or released the task; with no body or no `actor` the actor is `system`.
-- **`task_updated`** (from `PATCH /tasks/{id}` changing `depends_on` or `await_checks`): the actor is the request's optional `actor`, default `system`.
+- **`task_updated`** (from `PATCH /tasks/{id}` changing `depends_on`, `await_checks` or `agent_merge`): the actor is the request's optional `actor`, default `system`.
 
 ## Agent comment markers
 
@@ -679,7 +682,7 @@ transient admission deferral (which may succeed on retry) from fatal conflicts:
   allowlisted model; research uses `ODONIAN_RESEARCH_DEFAULT_MODEL` when configured. Explicit
   models and each `review_models` entry must be in `ODONIAN_MODELS`, else `400 UNKNOWN_MODEL`.
   `review_models` defaults to `["opus"]`. A claim still requires an explicit matching `model`.
-- `agent_merge` defaults to `false` and is immutable.
+- `agent_merge` defaults to `false` and is mutable until approval (see `PATCH` below).
 - `await_checks` defaults to `false` and is mutable (see `PATCH` below). When `true` on a
   `research`-track task, creation returns `400 AWAIT_CHECKS_RESEARCH` (the checks gate applies only
   to `build` and `design` tracks).
@@ -710,6 +713,16 @@ curl -X PATCH -H "Authorization: Bearer $ODONIAN_TOKEN" -H 'Content-Type: applic
   sent alone, accepted in any state. When true on a `research`-track task, `PATCH` returns
   `400 AWAIT_CHECKS_RESEARCH`. When sent alongside `review_models` or `depends_on`, the state
   restrictions for those fields apply.
+- `agent_merge` a boolean: moves the task onto (`false`) or off (`true`) the human merge gate.
+  `null` or a non-boolean: `400 INVALID_AGENT_MERGE`. Only on `implement` tasks (`400 FIELD_NOT_UPDATABLE`
+  on a `review`/`merge` task). Accepted in `backlog`, `ready`, `in_progress`, `checks`, `review` and
+  `blocked`; in `approved` and terminal states the merge decision has already been made, so `PATCH`
+  returns `409 CONFLICT`, even when the value is unchanged. `true` on a research task that opts in to
+  continuation manifests returns `400 AGENT_MERGE_CONTINUATION_PARENT` (those parents need the human
+  `approved → done` transition); `false` is allowed. Sending the stored value is a `200` no-op with no
+  event; a change records a `task_updated` event with the actor and the old and new values. Sent with
+  `depends_on`, `review_models` or `await_checks`, every field is validated and applied in one
+  transaction (a refusal of any field changes nothing), and those fields' state rules still apply.
 - Any other field (`spec`, `title`, `state`, unknown names): `400 FIELD_NOT_UPDATABLE` naming the
   field; nothing is changed, even if `depends_on` was sent alongside. Specs are immutable after
   creation; state changes go through `/transition`.

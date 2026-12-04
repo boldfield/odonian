@@ -66,9 +66,9 @@ type Store interface {
 	GetTask(ctx context.Context, id string) (TaskWithDepsAndLinks, error)
 	ListTasks(ctx context.Context, projectID string, filter TaskListFilter) ([]Task, error)
 	ListDependents(ctx context.Context, taskID string) ([]string, error)
-	UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks *bool, actor string) (Task, error)
+	UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks, agentMerge *bool, actor string) (Task, error)
 	UpdateTaskReviewModels(ctx context.Context, taskID string, models []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error)
-	UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID string, models []string, deps []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, awaitChecks *bool) (Task, error)
+	UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID string, models []string, deps []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, awaitChecks, agentMerge *bool) (Task, error)
 	ClaimTask(ctx context.Context, taskID, agentID, model string, leaseTTL time.Duration) (Task, error)
 	ClaimResearchTask(ctx context.Context, req ResearchClaim) (ResearchClaimResult, error)
 	SetResearchPolicy(ctx context.Context, now time.Time, cfg policy.Config) error
@@ -88,6 +88,7 @@ type Store interface {
 	SupersedeTask(ctx context.Context, taskID string, modelOverride *string, reviewModelsOverride []string) (Task, error)
 	UpdateTaskEscalate(ctx context.Context, taskID string, escalate bool) (Task, error)
 	UpdateTaskAwaitChecks(ctx context.Context, taskID string, awaitChecks bool, actor string) (Task, error)
+	UpdateTaskAgentMerge(ctx context.Context, taskID string, agentMerge bool, awaitChecks *bool, actor string) (Task, error)
 	PassChecks(ctx context.Context, taskID, headSHA, summary string) (Task, error)
 	FailChecks(ctx context.Context, taskID, headSHA, summary string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int) (Task, error)
 	TimeoutChecks(ctx context.Context, taskID, note string) (Task, error)
@@ -5654,7 +5655,7 @@ func (s *sqliteStore) UpdateTaskAwaitChecks(ctx context.Context, taskID string, 
 	if _, err := tx.ExecContext(ctx, `UPDATE task SET await_checks = ?, updated_at = ? WHERE id = ?`, awaitChecks, now, taskID); err != nil {
 		return Task{}, fmt.Errorf("failed to update task await_checks flag: %w", err)
 	}
-	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, nil, nil, &t.AwaitChecks, &awaitChecks); err != nil {
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, nil, nil, &t.AwaitChecks, &awaitChecks, nil, nil); err != nil {
 		return Task{}, err
 	}
 
@@ -6669,10 +6670,10 @@ func (s *sqliteStore) taskDepIDs(ctx context.Context, tx *sql.Tx, taskID string)
 }
 
 // appendTaskUpdatedEvent records a "task_updated" event with the actor (default "system")
-// describing a depends_on change (newDeps nil means depends_on was not part of the update)
-// and/or an await_checks change (nil pointers mean it did not change). It appends nothing
-// when neither field changed.
-func (s *sqliteStore) appendTaskUpdatedEvent(ctx context.Context, tx *sql.Tx, taskID, actor string, oldDeps, newDeps []string, oldAC, newAC *bool) error {
+// describing a depends_on change (newDeps nil means depends_on was not part of the update),
+// an await_checks change and/or an agent_merge change (nil pointers mean it did not change).
+// It appends nothing when no field changed.
+func (s *sqliteStore) appendTaskUpdatedEvent(ctx context.Context, tx *sql.Tx, taskID, actor string, oldDeps, newDeps []string, oldAC, newAC, oldAM, newAM *bool) error {
 	if actor == "" {
 		actor = "system"
 	}
@@ -6689,6 +6690,9 @@ func (s *sqliteStore) appendTaskUpdatedEvent(ctx context.Context, tx *sql.Tx, ta
 	if newAC != nil && oldAC != nil && *newAC != *oldAC {
 		parts = append(parts, fmt.Sprintf("await_checks %t -> %t", *oldAC, *newAC))
 	}
+	if newAM != nil && oldAM != nil && *newAM != *oldAM {
+		parts = append(parts, fmt.Sprintf("agent_merge %t -> %t", *oldAM, *newAM))
+	}
 	if len(parts) == 0 {
 		return nil
 	}
@@ -6697,6 +6701,89 @@ func (s *sqliteStore) appendTaskUpdatedEvent(ctx context.Context, tx *sql.Tx, ta
 		return fmt.Errorf("failed to append task_updated event: %w", err)
 	}
 	return nil
+}
+
+// applyAgentMerge validates an agent_merge change inside tx and writes it when it differs from
+// the stored value, returning the old and new values for the task_updated event (both nil when
+// agentMerge is nil or unchanged). It is refused on review and merge tasks (400
+// FIELD_NOT_UPDATABLE) and on approved or terminal tasks, whose merge decision has already been
+// made (409 CONFLICT, even when the value is unchanged). Setting true on a research parent that
+// opts in to continuation manifests is refused (400 AGENT_MERGE_CONTINUATION_PARENT): only the
+// human approved -> done transition creates its children. The flag is read from the task row
+// when a review round aggregates, so a change made before then needs nothing else.
+func (s *sqliteStore) applyAgentMerge(ctx context.Context, tx *sql.Tx, taskID string, agentMerge *bool) (oldAM, newAM *bool, err error) {
+	if agentMerge == nil {
+		return nil, nil, nil
+	}
+	var kind, state, track, spec string
+	var current bool
+	err = tx.QueryRowContext(ctx, `SELECT kind, state, track, spec, agent_merge FROM task WHERE id = ?`, taskID).Scan(&kind, &state, &track, &spec, &current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to fetch task: %w", err)
+	}
+	if kind != "implement" {
+		return nil, nil, invalid("FIELD_NOT_UPDATABLE", fmt.Sprintf("agent_merge cannot be changed on a %s task", kind))
+	}
+	switch state {
+	case "backlog", "ready", "in_progress", "checks", "review", "blocked":
+	default:
+		return nil, nil, conflict("CONFLICT", fmt.Sprintf("cannot change agent_merge on a task in state %q: the merge decision for this task has already been made", state))
+	}
+	if *agentMerge && track == "research" && specOptsIntoContinuations(spec) {
+		return nil, nil, invalid("AGENT_MERGE_CONTINUATION_PARENT", "agent_merge cannot be true on a research task that opts in to continuation manifests; its children are created only by the human approved -> done transition")
+	}
+	if *agentMerge == current {
+		return nil, nil, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task SET agent_merge = ?, updated_at = ? WHERE id = ?`, *agentMerge, nowTimestamp(), taskID); err != nil {
+		return nil, nil, fmt.Errorf("failed to update agent_merge: %w", err)
+	}
+	return &current, agentMerge, nil
+}
+
+// UpdateTaskAgentMerge sets a task's agent_merge flag under the rules of applyAgentMerge and,
+// when awaitChecks is non-nil, its await_checks flag in the same transaction, so a refusal of
+// either leaves both unchanged. Setting a flag to its current value records no event.
+func (s *sqliteStore) UpdateTaskAgentMerge(ctx context.Context, taskID string, agentMerge bool, awaitChecks *bool, actor string) (Task, error) {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	t, err := s.getTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return Task{}, err
+	}
+	if awaitChecks != nil && *awaitChecks && t.Track == "research" {
+		return Task{}, invalid("AWAIT_CHECKS_RESEARCH", "await_checks is not allowed on a research-track task")
+	}
+	oldAM, newAM, err := s.applyAgentMerge(ctx, tx, taskID, &agentMerge)
+	if err != nil {
+		return Task{}, err
+	}
+	var oldAC, newAC *bool
+	if awaitChecks != nil && *awaitChecks != t.AwaitChecks {
+		if _, err := tx.ExecContext(ctx, `UPDATE task SET await_checks = ?, updated_at = ? WHERE id = ?`, *awaitChecks, nowTimestamp(), taskID); err != nil {
+			return Task{}, fmt.Errorf("failed to update await_checks: %w", err)
+		}
+		oldAC, newAC = &t.AwaitChecks, awaitChecks
+	}
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, nil, nil, oldAC, newAC, oldAM, newAM); err != nil {
+		return Task{}, err
+	}
+
+	t, err = s.getTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return t, nil
 }
 
 // applyDependsOn validates and writes a task's depends_on edges inside tx, so a caller can
@@ -6738,7 +6825,7 @@ func (s *sqliteStore) applyDependsOn(ctx context.Context, tx *sql.Tx, taskID str
 // UpdateTaskDependsOn updates the depends_on edges for a task.
 // Returns ValidationError if self-dependency is detected.
 // Returns ConflictError if a cycle would be created.
-func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks *bool, actor string) (Task, error) {
+func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, depIDs []string, awaitChecks, agentMerge *bool, actor string) (Task, error) {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("failed to begin transaction: %w", err)
@@ -6758,6 +6845,10 @@ func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, de
 	if awaitChecks != nil && *awaitChecks && track == "research" {
 		return Task{}, invalid("AWAIT_CHECKS_RESEARCH", "await_checks is not allowed on a research-track task")
 	}
+	oldAM, newAM, err := s.applyAgentMerge(ctx, tx, taskID, agentMerge)
+	if err != nil {
+		return Task{}, err
+	}
 
 	oldDeps, err := s.taskDepIDs(ctx, tx, taskID)
 	if err != nil {
@@ -6775,7 +6866,7 @@ func (s *sqliteStore) UpdateTaskDependsOn(ctx context.Context, taskID string, de
 		}
 		oldAC, newAC = &currentAwaitChecks, awaitChecks
 	}
-	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, oldDeps, depIDs, oldAC, newAC); err != nil {
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, oldDeps, depIDs, oldAC, newAC, oldAM, newAM); err != nil {
 		return Task{}, err
 	}
 
@@ -6833,13 +6924,14 @@ func (s *sqliteStore) validateReviewModels(models []string) error {
 // (replaces_review_task_id), while a reviewer of a model new to the list starts with no
 // lineage, so the removed reviewer's disputes do not carry over to it.
 func (s *sqliteStore) UpdateTaskReviewModels(ctx context.Context, taskID string, models []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int) (Task, error) {
-	return s.UpdateTaskReviewModelsAndDeps(ctx, taskID, models, nil, actor, maxReviewRounds, escalationThresholds, researchEscalationThresholds, researchRoundBudget, nil)
+	return s.UpdateTaskReviewModelsAndDeps(ctx, taskID, models, nil, actor, maxReviewRounds, escalationThresholds, researchEscalationThresholds, researchRoundBudget, nil, nil)
 }
 
 // UpdateTaskReviewModelsAndDeps is UpdateTaskReviewModels plus, when deps is non-nil, a
 // depends_on replacement in the same transaction: either both take effect or neither does.
-// When awaitChecks is non-nil, it is also updated in the same transaction.
-func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID string, models []string, deps []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, awaitChecks *bool) (Task, error) {
+// When awaitChecks or agentMerge is non-nil, it is also updated in the same transaction;
+// agentMerge is written before the open round is re-aggregated, so that aggregation honours it.
+func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID string, models []string, deps []string, actor string, maxReviewRounds int, escalationThresholds map[string]int, researchEscalationThresholds map[string]int, researchRoundBudget int, awaitChecks, agentMerge *bool) (Task, error) {
 	if err := s.validateReviewModels(models); err != nil {
 		return Task{}, err
 	}
@@ -6879,6 +6971,10 @@ func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID 
 
 	if awaitChecks != nil && *awaitChecks && track == "research" {
 		return Task{}, invalid("AWAIT_CHECKS_RESEARCH", "await_checks is not allowed on a research-track task")
+	}
+	oldAM, newAM, err := s.applyAgentMerge(ctx, tx, taskID, agentMerge)
+	if err != nil {
+		return Task{}, err
 	}
 
 	oldModels := []string{}
@@ -6936,7 +7032,7 @@ func (s *sqliteStore) UpdateTaskReviewModelsAndDeps(ctx context.Context, taskID 
 	if _, err := s.AppendEvent(ctx, tx, taskID, actor, "review_models_changed", nil, &note); err != nil {
 		return Task{}, fmt.Errorf("failed to append review_models_changed event: %w", err)
 	}
-	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, oldDeps, deps, oldAC, newAC); err != nil {
+	if err := s.appendTaskUpdatedEvent(ctx, tx, taskID, actor, oldDeps, deps, oldAC, newAC, oldAM, newAM); err != nil {
 		return Task{}, err
 	}
 
