@@ -12,7 +12,11 @@ import (
 // defaultGitHubAuthorizeURL is the GitHub OAuth authorize endpoint.
 const defaultGitHubAuthorizeURL = "https://github.com/login/oauth/authorize"
 
-const pageCSP = "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
+// pageCSP must not include form-action. Browsers apply it to every redirect
+// that follows a form submission, and the Approve/Cancel redirect chain leaves
+// this origin (GitHub, then the client's redirect URI on any loopback port or
+// claude.ai), so an allowlist would block sign-in.
+const pageCSP = "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'"
 
 var consentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Authorize access</title>
