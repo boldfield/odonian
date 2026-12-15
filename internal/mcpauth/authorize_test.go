@@ -161,7 +161,7 @@ func TestAuthorizeGetConsentPage(t *testing.T) {
 		t.Errorf("page: %s", body)
 	}
 	want := map[string]string{
-		"Content-Security-Policy": "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+		"Content-Security-Policy": "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'",
 		"X-Frame-Options":         "DENY",
 		"Cache-Control":           "no-store",
 		"Referrer-Policy":         "no-referrer",
@@ -281,4 +281,36 @@ func TestNewMuxServesAuthorize(t *testing.T) {
 	if rec := do(h, "GET", "/oauth/authorize", cfg.Host(), nil); rec.Code != 400 {
 		t.Errorf("code %d", rec.Code)
 	}
+}
+
+func TestNoFormActionDirective(t *testing.T) {
+	a, h, cfg := authzSetup(t)
+	noFormAction := func(name string, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if csp := rec.Header().Get("Content-Security-Policy"); strings.Contains(csp, "form-action") {
+			t.Errorf("%s: CSP %q has form-action", name, csp)
+		}
+	}
+	consent := getAuthz(h, validQuery(cfg))
+	noFormAction("consent page", consent)
+
+	q := validQuery(cfg)
+	q.Set("client_id", "nope")
+	bad := getAuthz(h, q)
+	if bad.Code != 400 {
+		t.Errorf("unknown client code %d", bad.Code)
+	}
+	noFormAction("authorize error page", bad)
+
+	cb := httptest.NewRecorder()
+	h.ServeHTTP(cb, httptest.NewRequest("GET", "/oauth/github/callback?state=x&code=y", nil))
+	noFormAction("callback error page", cb)
+
+	sid := sessionFrom(t, consent)
+	p, _ := a.pending.Get(sid)
+	rec := postAuthz(h, sid, url.Values{"action": {"approve"}, "csrf_token": {p.CSRFToken}})
+	if rec.Code != 303 || !strings.HasPrefix(rec.Header().Get("Location"), "https://github.com/login/oauth/authorize?") {
+		t.Errorf("approve: code %d location %q", rec.Code, rec.Header().Get("Location"))
+	}
+	noFormAction("approve redirect", rec)
 }
