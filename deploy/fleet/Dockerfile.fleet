@@ -57,9 +57,13 @@ COPY --from=golang:1.25-bookworm /usr/local/go /usr/local/go
 RUN npm install -g @anthropic-ai/claude-code@2.1.301
 
 # Codex CLI (OpenAI Codex tool).
-# Pinned to 0.162.1 (current release; still supports gpt-6-astra, which 0.149.0 rejected).
+# Pinned to 0.174.0: needed for gpt-6.2-sol on a ChatGPT-account sign-in, which 0.162.1 rejects
+# (earlier, 0.149.0 rejected gpt-6-astra).
 # See: https://www.npmjs.com/package/@openai/codex
-RUN npm install -g @openai/codex@0.162.1
+RUN npm install -g @openai/codex@0.174.0
+# Guard: print the version and fail the build if `codex exec --help` lacks a flag harness/agent.sh
+# passes (`codex exec -m <model> --sandbox ... [resume <session>] <prompt>`). Needs no sign-in or network.
+RUN set -eux; codex --version; h="$(codex exec --help)"; for s in --sandbox --model resume; do printf '%s\n' "$h" | grep -qF -- "$s"; done
 
 # Muse Code CLI (Meta), used for reviews only (`muse exec`). The installer takes the current release
 # and cannot pin a version; the image digest is the pin. It installs OUTSIDE /home/agent because
