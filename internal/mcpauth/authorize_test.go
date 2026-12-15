@@ -292,6 +292,9 @@ func TestNoFormActionDirective(t *testing.T) {
 		}
 	}
 	consent := getAuthz(h, validQuery(cfg))
+	if consent.Code != 200 {
+		t.Errorf("consent code %d", consent.Code)
+	}
 	noFormAction("consent page", consent)
 
 	q := validQuery(cfg)
@@ -302,8 +305,13 @@ func TestNoFormActionDirective(t *testing.T) {
 	}
 	noFormAction("authorize error page", bad)
 
-	cb := httptest.NewRecorder()
-	h.ServeHTTP(cb, httptest.NewRequest("GET", "/oauth/github/callback?state=x&code=y", nil))
+	cb := newCBEnv(t).call("", url.Values{"state": {"x"}, "code": {"y"}})
+	if cb.Code != 400 {
+		t.Errorf("callback error code %d", cb.Code)
+	}
+	if cb.Header().Get("Content-Security-Policy") == "" {
+		t.Error("callback error page has no CSP header")
+	}
 	noFormAction("callback error page", cb)
 
 	sid := sessionFrom(t, consent)
