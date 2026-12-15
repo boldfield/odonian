@@ -190,6 +190,12 @@ configured MCP URL exactly.
   redirect host, with an approve button and a cancel button.
 - The consent form carries a CSRF token tied to the same session. The page sets
   `Content-Security-Policy: frame-ancestors 'none'`.
+- The policy must not contain a `form-action` directive. Approve and Cancel answer the form
+  post with a redirect, and browsers apply `form-action` to every redirect that follows a form
+  submission: to GitHub, back to the callback, and on to the client's redirect URI (a loopback
+  address or `claude.ai`). v0.29.0 sent `form-action 'self'`, and Safari refused the redirect to
+  GitHub, so no one could sign in. The page runs no script and escapes every value it shows, so
+  the directive protected little.
 - Cancel redirects to the client with `error=access_denied`, `state` and `iss`.
 - `POST /oauth/authorize` requires the session cookie and the CSRF token. It then redirects to
   GitHub with `scope=` sent explicitly empty, a fresh `state` recorded on the pending request,
