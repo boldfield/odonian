@@ -247,6 +247,28 @@ extracted text) are ephemeral — store them in temporary directories (`/tmp` or
 
 ### SVG rendering
 
+### Container memory-limit OOM vs. host memory pressure
+
+**OOMKill variants.** When a fleet pod is OOMKilled, determine whether it hit the **container memory
+limit** (a pod-local cgroup constraint) or **host memory pressure** (node-wide resource exhaustion).
+Check the kernel log on the node and the pod's status:
+
+- **Container memory-limit OOM:** Kernel records show `CONSTRAINT_MEMCG` (memory cgroup constraint violated)
+  with a specific limit in kB (e.g., `6291456 kB = 6 GiB`). The pod's exit status is `137` (OOMKilled).
+  The node itself may be healthy with available memory. Mitigation: **reduce concurrent workload within
+  the pod**, or raise the pod's memory request/limit. Example: on 2026-12-15, reviewer pods running
+  `make check` and `make test` with parallel tool calls exhausted their 6 GiB limit when both processes
+  ran concurrently, each consuming ~2.7-2.9 GiB. Sequential execution (check → then test) reduced peak
+  usage. Prompts enforce sequential validation of heavyweight targets.
+- **Host memory pressure:** Kernel logs show `CONSTRAINT_NONE` or no memory constraint in the OOMKill
+  record; the node's `/proc/pressure/memory` or tools like `node-exporter` show significant pressure
+  (high `some` and `full` lines). The node may evict multiple pods across namespaces. Mitigation:
+  **reduce node population** (fewer pod replicas or smaller pods) or **scale the node pool**.
+
+Do not claim prompting alone provides hard enforcement or that every OOM is caused by concurrency; both
+variants require operational response. Use kernel records and node metrics to distinguish them, then
+choose the appropriate mitigation path.
+
 The fleet image includes `rsvg-convert` for rendering SVG files to PNG, enabling workflows that
 need to convert vector graphics to raster images.
 

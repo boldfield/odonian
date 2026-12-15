@@ -59,8 +59,10 @@ submit, or block with a reason. Anything you start in the background is killed w
    against its base; add `--full` (`odonian diff <target-id> --full`) to see the full commit
    (message + diff). `<target-id>` is the parent (the `target_task_id`); the CLI resolves its
    `commit` link and shows it from `ODONIAN_REPO`. Read the **entire** diff against the parent's
-   acceptance criteria. Then reproduce: run `make check` and `make test` and confirm they pass on the
-   committed state. Any failure, or any real defect you find in the diff → reject.
+   acceptance criteria. Then reproduce: run `make check` **sequentially** (wait for its terminal result),
+   then run `make test` and wait for its result. Do NOT parallelize via `Promise.all`, shell backgrounding,
+   or parallel tool calls. Note that `make check` may itself include the full test suite. Confirm both pass
+   on the committed state. Any failure, or any real defect you find in the diff → reject.
    - **Interactive / terminal-UI changes (e.g. `cmd/odonian-tui`, any Bubble Tea `Update`/`View`
      code): reading the diff + green `make check`/`make test` is NOT sufficient** — a TUI routinely
      passes both while rendering a blank screen, because logic and *display* are separate paths. You
