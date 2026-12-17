@@ -84,8 +84,12 @@ submit, or block with a reason. Anything you start in the background is killed w
    `git merge origin/main --no-edit`.
    - **Merge CONFLICTS → automatic reject** (`git merge --abort`; verdict `reject`, note "merge
      conflict with main — sync `origin/main` and resolve before resubmitting").
-   - Clean merge → run `make check` and `make test` **on the merged result**, and read the full diff
-     (`gh pr diff <pr-url>`). Any failure → reject.
+   - Clean merge → run validation sequentially **on the merged result**: execute `make check` and
+     wait for its terminal result to completion, then execute `make test` and wait for its terminal
+     result to completion. Do NOT parallelize these targets via `Promise.all`, shell backgrounding,
+     parallel tool calls, or starting another test run while a previous one remains active. Note that
+     `make check` may itself include the full test suite. Read the full diff (`gh pr diff <pr-url>`).
+     Any failure → reject.
    - **CI is the source of truth — check it, don't trust your local run.** Run
      `gh pr checks "<pr-url>"`. If any check has **FAILED**, reject (note which check + the failure):
      your local environment differs from CI (CI's git defaults `init.defaultBranch` to `master`, has
