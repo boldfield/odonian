@@ -15,6 +15,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 
 AGENT_ID=test
 export AGENT_CODEX_MODELS="gpt-5.5,gpt-5.6-sol,gpt-6-astra"
+export AGENT_MUSE_MODELS="muse-wonder-1.0,muse-ember-1.0"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="claude-opus-5-5" ANTHROPIC_DEFAULT_HAIKU_MODEL="pinned-haiku-x" ANTHROPIC_DEFAULT_FABLE_MODEL="claude-fable-5-1" ANTHROPIC_DEFAULT_SONNET_MODEL="claude-sonnet-5-5"
 sed -n '/^# --- per-account backend availability/,/^# --- research admission/p' "$HARNESS_DIR/agent.sh" > "$TMP/block.sh"
 [ -s "$TMP/block.sh" ] || { echo "cannot extract block"; exit 1; }
@@ -152,6 +153,20 @@ clear_model_failures fable
 mark_model_unavailable fable limit "$((now + 3600))" 2>/dev/null
 check "limit still holds every model of the account" 'model_unavailable opus && model_unavailable sonnet && model_unavailable fable && ! model_unavailable gpt-5.5'
 clear_model_failures opus
+
+echo "Muse quota exhausted"
+mfut="$(date -u -d '+2 days' +%Y-%m-%dT%H:%M:%SZ)"; mepoch="$(date -u -d "$mfut" +%s)"
+printf 'agent loop failed: model failed: API error 429 [request_id=c3aab7b0-ad82-4fe8-96c7-be5af72bd93a]: Subscription quota exhausted. Your usage window resets at %s. (rate_limit_error)\n' "$mfut" > "$TMP/muse_limit"
+printf 'quoted:\n' > "$TMP/muse_quoted"; head -n 1 "$TMP/muse_limit" >> "$TMP/muse_quoted"; printf 'ERROR: stream disconnected\n' >> "$TMP/muse_quoted"
+printf 'agent loop failed: model failed: API error 429 [request_id=x]: Subscription quota exhausted. Your usage window resets at 2020-01-01T00:00:00Z. (rate_limit_error)\n' > "$TMP/muse_past"
+check "muse quota line is a limit" '[ "$(classify_dispatch_failure "$TMP/muse_limit")" = limit ]'
+check "muse quota line quoted earlier is other" '[ "$(classify_dispatch_failure "$TMP/muse_quoted")" = other ]'
+check "muse reset parses to the stated epoch" '[ "$(parse_reset_epoch "$TMP/muse_limit")" = "$mepoch" ]'
+check "muse past reset yields nothing" '! parse_reset_epoch "$TMP/muse_past" >/dev/null'
+mark_model_unavailable muse-wonder-1.0 limit "$mepoch" 2>/dev/null
+check "muse limit holds every muse model" 'model_unavailable muse-wonder-1.0 && model_unavailable muse-ember-1.0'
+check "muse limit leaves other accounts dispatchable" '! model_unavailable opus && ! model_unavailable gpt-5.6-sol'
+clear_model_failures muse-wonder-1.0
 
 echo
 echo "$pass_count passed, $fail_count failed"

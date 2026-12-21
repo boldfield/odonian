@@ -482,6 +482,8 @@ classify_dispatch_failure() {
   local pre='^[[:space:]]*((API )?Error:?|ERROR:?)?[[:space:]]*'
   if printf '%s\n' "$lastf" | grep -Eiq "${pre}(you'?ve|you have) hit your ([a-z0-9-]+ )?(usage |session |weekly )?limit"; then
     echo limit
+  elif printf '%s\n' "$lastf" | grep -Eiq 'API error 429.*Subscription quota exhausted'; then
+    echo limit
   elif printf '%s\n' "$lastf" | grep -Eiq "${pre}(refresh_token_reused|your refresh token has already been used|failed to authenticate|not logged in|please run /login|invalid api key|(api error: )?401 |.*\(refresh_token_reused\)|.*authentication_error)"; then
     echo signin
   elif printf '%s\n' "$tailf" | grep -Eiq "${pre}(you'?re out of usage credits|there'?s an issue with the selected model|\{.*\"message\":\"the '[^']+' model is not supported when using codex)"; then
@@ -493,10 +495,20 @@ classify_dispatch_failure() {
 
 # Echo the epoch of the reset time stated in CLI output (file $1), or nothing (rc=1) if absent or
 # unparseable. Handles Claude "resets 7:50pm (UTC)" / "resets Oct 27, 7:50pm (Europe/London)" and
-# Codex "try again at Oct 27th, 2026 6:32 AM" (pod-local time zone).
+# Codex "try again at Oct 27th, 2026 6:32 AM" (pod-local time zone) and Muse "resets at <RFC 3339 UTC>".
 parse_reset_epoch() {
   local f="$1" line when tz ts now
   now=$(date +%s)
+  line="$(grep -Eim1 'resets at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z' "$f" 2>/dev/null)"
+  if [ -n "$line" ]; then
+    # Muse: "Your usage window resets at 2026-12-21T00:00:00Z."
+    when="$(printf '%s' "$line" | sed -n 's/.*[Rr]esets at \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}T[0-9:.]*Z\).*/\1/p')"
+    [ -n "$when" ] || return 1
+    ts="$(date -u -d "$when" +%s 2>/dev/null)" || return 1
+    [ "$ts" -gt "$now" ] || return 1
+    echo "$ts"
+    return 0
+  fi
   line="$(grep -Eim1 'resets [^(]*\(' "$f" 2>/dev/null)"
   if [ -n "$line" ]; then
     when="$(printf '%s' "$line" | sed -n 's/.*[Rr]esets \([^()]*[^ ()]\) *(\([^)]*\)).*/\1/p' | tr -d ,)"
