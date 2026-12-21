@@ -77,9 +77,21 @@ never has to parse one from output.
 ## Dispatch failures
 
 `classify_dispatch_failure` matches provider wording to tell a rate limit from a sign-in failure
-from an unavailable model. There are no samples of Muse's wording for these yet. Until there are,
-a failed Muse dispatch gets the existing generic handling, keyed to the `meta` account. Add
-patterns when real failures have been captured from reviewer logs; do not guess them.
+from an unavailable model. Muse's quota message is classified as a usage limit on the `meta`
+account, and the reset time it states is honoured. Captured from reviewer pods on 2026-12-19
+(request id varies):
+
+```
+agent loop failed: model failed: API error 429 [request_id=c3aab7b0-ad82-4fe8-96c7-be5af72bd93a]: Subscription quota exhausted. Your usage window resets at 2026-12-21T00:00:00Z. (rate_limit_error)
+```
+
+The match is on the last non-blank line only, on `API error 429` followed by `Subscription quota
+exhausted`. `parse_reset_epoch` reads the `resets at <RFC 3339 UTC>` timestamp, so one exhausted
+Muse model holds every Muse model until the reset plus the margin (capped like other accounts).
+
+There are no samples of Muse's sign-in or unavailable-model wording yet. Until there are, those
+failures get the existing generic handling, keyed to the `meta` account. Add patterns when real
+failures have been captured from reviewer logs; do not guess them.
 
 ## Fleet image
 
@@ -159,8 +171,8 @@ Through the harness, 2026-11-29:
 - A Muse rejection, and the rework round that follows it.
 - A review through the harness on `muse-wonder-full-1.0` or `muse-ember-1.0`.
 - A resume through the harness. The only review so far finished in one dispatch.
-- What Muse prints when it is rate limited or signed out. Until that is captured, there is no
-  Muse-specific failure classification (see [Dispatch failures](#dispatch-failures)).
+- What Muse prints when it is signed out or the model is unavailable. Until that is captured,
+  there is no Muse-specific classification for those (see [Dispatch failures](#dispatch-failures)).
 - How long the credential lasts. It was about one day old at the first review.
 
 ## Rollout
