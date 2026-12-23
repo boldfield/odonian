@@ -353,6 +353,30 @@ prune_repos_cache() {
   return 0
 }
 
+# Keep the Go build cache (`go env GOCACHE`) from filling the home emptyDir: Go itself only trims
+# entries unused for five days, and a busy pod reaches tens of GB. When the cache exceeds
+# ODONIAN_GOCACHE_MAX_GIB (default 8) it is cleared wholesale. Never fails a dispatch: a missing
+# `go`, an unresolvable or absent cache directory, a failed `du`, or a failed clean all return 0.
+# --- go build cache trim
+trim_go_build_cache() {
+  local cache_dir cache_kib max_kib freed_mb
+  command -v go >/dev/null 2>&1 || return 0
+  cache_dir="$(go env GOCACHE 2>/dev/null)" || return 0
+  [ -n "$cache_dir" ] && [ -d "$cache_dir" ] || return 0
+  cache_kib="$(du -sk "$cache_dir" 2>/dev/null | cut -f1)"
+  [ -n "${cache_kib:-}" ] || return 0
+  max_kib=$(( ${ODONIAN_GOCACHE_MAX_GIB:-8} * 1024 * 1024 ))
+  [ "$cache_kib" -le "$max_kib" ] && return 0
+  freed_mb=$(( cache_kib / 1024 ))
+  if go clean -cache >/dev/null 2>&1; then
+    echo "[$AGENT_ID] trimmed Go build cache (freed $freed_mb MB)"
+  else
+    echo "[$AGENT_ID] go clean -cache failed; leaving the Go build cache in place" >&2
+  fi
+  return 0
+}
+# --- end go build cache trim
+
 # Ensure this slot's detached worktree for a given clone; echo the worktree dir.
 ensure_worktree() {
   local clone="$1" wt
@@ -1372,6 +1396,7 @@ if [ "$MULTI" = 0 ]; then
         continue
       fi
     fi
+    trim_go_build_cache
     echo "[$AGENT_ID] $(date '+%H:%M:%S') claimable $KIND; dispatching ($task_model/$task_track)…"
     export AGENT_MODEL="$task_model"
     SELECTED_TASK_ID="$task_id"
@@ -1423,6 +1448,7 @@ while true; do
     case "$failed_projects" in *" $pid "*) continue ;; esac   # clone/worktree setup already failed this pass
     apply_owner_token "$(norm_repo "$prepo" | cut -d/ -f1)"   # auth as the repo's owner (default auth if unmapped)
     prune_repos_cache "$REPOS_DIR/$(repo_slug "$prepo")"
+    trim_go_build_cache
     clone="$(ensure_clone "$prepo")" || { failed_projects="$failed_projects$pid "; continue; }
     wt="$(ensure_worktree "$clone")" || { failed_projects="$failed_projects$pid "; continue; }
     export ODONIAN_PROJECT="$pid" ODONIAN_REPO="$wt"

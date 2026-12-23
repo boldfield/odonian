@@ -368,6 +368,7 @@ overridden per invocation.
 | `ODONIAN_REPO` | | Local checkout for single-project mode. Ignored in `all` mode. |
 | `ODONIAN_MAIN_REPO` | `$ODONIAN_REPO` | The canonical clone that worktrees are detached from. |
 | `ODONIAN_REPOS_HIGH_GIB`, `ODONIAN_REPOS_LOW_GIB` | `14`, `8` | Disk watermarks for the on-demand clone cache in `all` mode: when usage crosses the high mark, clones are evicted until it is under the low mark. |
+| `ODONIAN_GOCACHE_MAX_GIB` | `8` | Size cap in GiB for the Go build cache (`go env GOCACHE`). Before each dispatch the harness runs `go clean -cache` when the cache exceeds it, so the cache cannot fill the home volume. |
 | `AGENT_SLOT` | wrapper default | Slot name (`worker-1`, `reviewer-2`, …). Each slot gets a persistent agent id and its own worktree. |
 | `AGENT_CLAUDE_FLAGS` | empty | Extra flags appended to every `claude -p` dispatch. `sbx.sh` uses it to pass the flag a nested `claude` needs inside a sandbox. |
 | `AGENT_CODEX_MODELS` | unset | Comma-separated models to dispatch through `codex exec` instead of `claude -p`. Routing only: removing a model reroutes its tasks to `claude -p`, it does not make them unclaimable. Scoped example: `AGENT_CODEX_MODELS=gpt-6.1-sol` in a deployment whose allowlist contains that model. |
